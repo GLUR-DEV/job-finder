@@ -384,3 +384,67 @@ input[type="date"] {
 }
 
 .kept-letter { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* CV carousel and viewer (Documents page) */
+.carousel { display: flex; align-items: center; gap: 0.5rem; margin: 0.75rem 0 1rem; }
+.carousel-btn {
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  font: inherit;
+  font-size: 1.4rem;
+  line-height: 1;
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.carousel-btn:hover { border-color: var(--accent); }
+.cv-track {
+  display: flex;
+  flex: 1;
+  gap: 1rem;
+  min-width: 0;
+  padding: 0.25rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+}
+.cv-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: 190px;
+  padding: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+.cv-card:hover { border-color: var(--accent); }
+.cv-preview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1.414;
+  overflow: hidden;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.cv-thumb { position: absolute; inset: 0; display: none; width: 100%; height: 100%; object-fit: cover; object-position: top; background: #fff; }
+.cv-thumb[data-state="ready"] { display: block; }
+.cv-name { font-size: 0.9rem; font-weight: 600; overflow-wrap: anywhere; }
+.cv-meta { display: flex; flex-wrap: wrap; gap: 0.3rem; min-height: 1.4rem; }
+.cv-upload { margin-top: 0.5rem; }
+.modal-wide { max-width: 980px; }
+.cv-frame { display: block; width: 100%; height: 72vh; border: 1px solid var(--line); border-radius: 6px; background: #fff; }

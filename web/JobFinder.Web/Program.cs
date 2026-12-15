@@ -16,7 +16,7 @@ builder.Services.AddDbContextFactory<DistrictDbContext>(o =>
 builder.Services.AddHttpClient("nominatim", c =>
 {
     c.BaseAddress = new Uri("https://nominatim.openstreetmap.org/");
-    c.DefaultRequestHeaders.UserAgent.ParseAdd("JobFinder/1.8.0 (personal job search tool; https://github.com/GLUR-DEV/job-finder)");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("JobFinder/1.8.1 (personal job search tool; https://github.com/GLUR-DEV/job-finder)");
     c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
 });
 builder.Services.AddSingleton<SuburbBoundaries>();
@@ -44,6 +44,7 @@ builder.Services.AddHttpClient("gemini", c =>
 });
 builder.Services.AddSingleton<GeminiClient>();
 builder.Services.AddSingleton<CoverLetterService>();
+builder.Services.AddSingleton<CvService>();
 
 // Sent applications, shown on the Progress page, live in their own database (applications.db).
 builder.Services.AddDbContextFactory<ApplicationsDbContext>(o =>
@@ -71,6 +72,7 @@ using (var scope = app.Services.CreateScope())
     var docsFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<DocumentsDbContext>>();
     using var docsDb = docsFactory.CreateDbContext();
     docsDb.Database.EnsureCreated();
+    DocumentsSchema.Upgrade(docsDb);   // adds the CVs table to an older documents.db and moves the old CV into it
 
     var applicationsFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ApplicationsDbContext>>();
     using var applicationsDb = applicationsFactory.CreateDbContext();
@@ -162,6 +164,12 @@ app.MapGet("/api/cover-letters/{jobId}/docx", async (string jobId, IDbContextFac
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         CoverLetterService.FileName(job));
 });
+
+// Shows an uploaded CV in the PDF view on the Documents page.
+app.MapGet("/api/cvs/{id}/pdf", async (string id, CvService cvs) =>
+    await cvs.PdfAsync(id) is { } pdf
+        ? Results.File(pdf, "application/pdf")
+        : Results.NotFound(new { error = "No PDF for that CV." }));
 
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 

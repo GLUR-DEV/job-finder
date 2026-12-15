@@ -3,6 +3,7 @@
 @inject IDbContextFactory<JobDbContext> DbFactory
 @inject CoverLetterService Letters
 @inject ApplicationService Applications
+@inject CvService Cvs
 
 <PageTitle>Favourites - Job Finder</PageTitle>
 
@@ -158,6 +159,22 @@
                 {
                     <p class="map-status map-status-error" role="alert">@letterError</p>
                 }
+                if (letterCvs.Count > 1)
+                {
+                    <label class="field">
+                        <span>CV to write it from</span>
+                        <select @bind="letterCvId">
+                            @foreach (var cv in letterCvs)
+                            {
+                                <option value="@cv.Id">@cv.Name@(cv.IsDefault ? " (default)" : "")</option>
+                            }
+                        </select>
+                    </label>
+                    if (letterSaved is null && letterText == "")
+                    {
+                        <p class="muted">Pick a CV, then click Generate.</p>
+                    }
+                }
                 if (letterSaved is not null || letterText != "")
                 {
                     <p class="map-status" role="note">Check it carefully before you send it: names, facts and anything Gemini may have got wrong.</p>
@@ -187,7 +204,7 @@
                     {
                         <span class="muted">Save to download as .docx</span>
                     }
-                    <button type="button" class="link-button" @onclick="RegenerateAsync">@(letterSaved is null && letterText == "" ? "Generate" : "Regenerate")</button>
+                    <button type="button" class="@(letterSaved is null && letterText == "" ? "primary" : "link-button")" @onclick="RegenerateAsync">@(letterSaved is null && letterText == "" ? "Generate" : "Regenerate")</button>
                     @if (letterSaved is not null)
                     {
                         <button type="button" class="link-button" @onclick="DeleteLetterAsync">Delete</button>
@@ -362,18 +379,29 @@
     private string? letterError;
     private HashSet<string> withLetters = new();
 
+    /// <summary>The CVs that have text, for choosing which one a letter is written from.</summary>
+    private List<CvInfo> letterCvs = new();
+    private string? letterCvId;
+
     private bool Dirty => letterText.Trim() != (letterSaved?.Text ?? "").Trim();
 
     private void ToggleCoverMode() => coverMode = !coverMode;
 
-    /// <summary>Opens the saved letter for the job, or writes one if there isn't one yet.</summary>
+    /// <summary>
+    /// Opens the saved letter for the job, or writes one if there isn't one yet. With a choice of CVs the letter waits
+    /// until one is picked and Generate is clicked. With one CV (or none, which explains itself) it is written straight away.
+    /// </summary>
     private async Task OpenLetterAsync(Job job)
     {
         letterJob = job;
         letterError = null;
         letterSaved = await Letters.GetAsync(job.Id);
         letterText = letterSaved?.Text ?? "";
-        if (letterSaved is null) await GenerateAsync();
+
+        letterCvs = (await Cvs.ListAsync()).Where(c => c.HasText).ToList();
+        letterCvId = (letterCvs.FirstOrDefault(c => c.IsDefault) ?? letterCvs.FirstOrDefault())?.Id;
+
+        if (letterSaved is null && letterCvs.Count <= 1) await GenerateAsync();
     }
 
     private async Task RegenerateAsync() => await GenerateAsync();
@@ -387,7 +415,7 @@
         StateHasChanged();
         try
         {
-            var letter = await Letters.GenerateAsync(job);
+            var letter = await Letters.GenerateAsync(job, letterCvId);
             if (letterJob?.Id != job.Id) return;   // closed or switched while it was writing
             letterSaved = letter;
             letterText = letter.Text;
@@ -435,6 +463,8 @@
         letterSaved = null;
         letterText = "";
         letterError = null;
+        letterCvs = new();
+        letterCvId = null;
     }
 
     private static string Company(Job j) => j.Detail?.Advertiser is { Length: > 0 } a ? a : j.Company;

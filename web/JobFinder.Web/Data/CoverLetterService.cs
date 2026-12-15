@@ -40,18 +40,30 @@ public class CoverLetterService(IDbContextFactory<DocumentsDbContext> docsFactor
         }
     }
 
-    /// <summary>Writes a cover letter for the job (which must include its Detail) and saves it, replacing any earlier one.</summary>
-    public async Task<CoverLetter> GenerateAsync(Job job, CancellationToken ct = default)
+    /// <summary>
+    /// Writes a cover letter for the job (which must include its Detail) and saves it, replacing any earlier one.
+    /// It is written from the CV with the given id, or from the default CV when that is null.
+    /// </summary>
+    public async Task<CoverLetter> GenerateAsync(Job job, string? cvId = null, CancellationToken ct = default)
     {
         await using var db = await docsFactory.CreateDbContextAsync(ct);
         var s = await db.GetSettingsAsync();
 
         if (string.IsNullOrWhiteSpace(s.GeminiApiKey))
             throw new InvalidOperationException("Add your Gemini API key on the Documents page first.");
-        if (string.IsNullOrWhiteSpace(s.CvText))
-            throw new InvalidOperationException("Upload or paste your CV on the Documents page first.");
 
-        var prompt = CoverLetterPrompt.Build(s.EffectivePrompt, CoverLetterPrompt.ValuesFor(job, s.CvText));
+        var cvs = db.Cvs.AsNoTracking().Where(c => cvId == null || c.Id == cvId);
+        var cv = await cvs.OrderByDescending(c => c.IsDefault).ThenByDescending(c => c.UploadedAt)
+            .Select(c => new { c.Name, c.Text }).FirstOrDefaultAsync(ct);
+
+        if (cv is null)
+            throw new InvalidOperationException(cvId is null
+                ? "Upload a CV on the Documents page first."
+                : "That CV isn't there any more. Pick another one.");
+        if (string.IsNullOrWhiteSpace(cv.Text))
+            throw new InvalidOperationException($"No text was read from \"{cv.Name}\". Open it on the Documents page and paste its text.");
+
+        var prompt = CoverLetterPrompt.Build(s.EffectivePrompt, CoverLetterPrompt.ValuesFor(job, cv.Text));
         var text = Clean(await gemini.GenerateAsync(s.GeminiApiKey, s.EffectiveModel, prompt, Temperature, ct));
 
         var now = DateTime.UtcNow;

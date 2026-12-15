@@ -11,6 +11,7 @@ public class DocumentsDbContext(DbContextOptions<DocumentsDbContext> options) : 
 {
     public DbSet<DocumentSettings> Settings => Set<DocumentSettings>();
     public DbSet<CoverLetter> CoverLetters => Set<CoverLetter>();
+    public DbSet<Cv> Cvs => Set<Cv>();
 
     /// <summary>The single settings row, created on first use.</summary>
     public async Task<DocumentSettings> GetSettingsAsync()
@@ -35,10 +36,9 @@ public class DocumentSettings
     [Key]
     public int Id { get; set; } = SingleId;
 
-    /// <summary>The CV as plain text. This is what is sent to Gemini, so it can be checked and edited on the Documents page.</summary>
+    // Before v1.8.1 the one CV lived here. These are only read once, to move it into the Cvs table
+    // (see DocumentsSchema), and are left empty afterwards.
     public string CvText { get; set; } = "";
-
-    /// <summary>Name of the last uploaded CV file, for display only.</summary>
     public string CvFileName { get; set; } = "";
     public DateTime? CvUpdatedAt { get; set; }
 
@@ -60,4 +60,27 @@ public class CoverLetter
     public string Text { get; set; } = "";
     public DateTime GeneratedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// One uploaded CV: the PDF itself (shown on the Documents page) and its text (sent to Gemini with a cover letter).
+/// <see cref="Pdf"/> is empty for a CV that was only ever pasted as text, as the single CV was before v1.8.1.
+/// </summary>
+public class Cv
+{
+    [Key]
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+
+    /// <summary>The file name it was uploaded with.</summary>
+    public string Name { get; set; } = "";
+
+    public byte[] Pdf { get; set; } = Array.Empty<byte>();
+
+    /// <summary>The CV as plain text. Read from the PDF by Gemini, and can be corrected on the Documents page.</summary>
+    public string Text { get; set; } = "";
+
+    /// <summary>The CV cover letters use unless another is chosen. At most one CV has this set.</summary>
+    public bool IsDefault { get; set; }
+
+    public DateTime UploadedAt { get; set; }
 }

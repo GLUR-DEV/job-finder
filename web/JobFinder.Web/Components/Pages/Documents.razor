@@ -1,6 +1,8 @@
 @page "/documents"
 @inject IDbContextFactory<DocumentsDbContext> DocsFactory
 @inject CoverLetterService Letters
+@inject CvService Cvs
+@inject IJSRuntime JS
 
 <PageTitle>Documents - Job Finder</PageTitle>
 
@@ -10,30 +12,63 @@
 }
 else
 {
-    <section class="panel" aria-label="Your CV">
-        <h2>Your CV</h2>
+    <section class="panel" aria-label="Your CVs">
+        <h2>Your CVs</h2>
         <p class="queue-note">
-            Upload a PDF, Word (.docx) or text file, or paste your CV below. The text in the box is what's sent with every cover letter,
-            so check that it came through correctly and fix anything that didn't. PDFs are read by Gemini, so save your API key first.
+            Click a CV to see it. Cover letters are written from one CV: the one marked Default, or the one you choose in the
+            cover letter window on the Favourites page. The text read from each PDF is sent to Gemini, so check it came through
+            correctly. PDFs are read by Gemini, so save your API key first.
         </p>
 
-        <label class="field">
-            <span>Upload CV</span>
-            <InputFile OnChange="UploadAsync" accept=".pdf,.docx,.txt,.md" disabled="@busy" />
-        </label>
-        @if (settings.CvFileName != "" || settings.CvUpdatedAt is not null)
+        @if (cvs.Count == 0)
         {
-            <p class="muted">
-                @(settings.CvFileName != "" ? $"Last file: {settings.CvFileName}. " : "")
-                @(settings.CvUpdatedAt is { } at ? $"Updated {at.ToLocalTime():d MMM yyyy h:mm tt}." : "")
-            </p>
+            <p class="muted">No CVs yet. Upload a PDF below.</p>
+        }
+        else
+        {
+            <div class="carousel">
+                @if (cvs.Count > 1)
+                {
+                    <button type="button" class="carousel-btn" aria-label="Previous CV" @onclick="() => ScrollAsync(-1)">&#8249;</button>
+                }
+                <div class="cv-track" @ref="track" role="list" aria-label="Your CVs">
+                    @foreach (var cv in cvs)
+                    {
+                        <button type="button" role="listitem" class="cv-card" @key="cv.Id" @onclick="() => OpenCvAsync(cv)">
+                            <span class="cv-preview">
+                                <span class="cv-ph">@(cv.HasPdf ? "PDF" : "Text")</span>
+                                @if (cv.HasPdf)
+                                {
+                                    <canvas class="cv-thumb" data-cv="@cv.Id" aria-hidden="true"></canvas>
+                                }
+                            </span>
+                            <span class="cv-name">@cv.Name</span>
+                            <span class="cv-meta">
+                                @if (cv.IsDefault) { <span class="tag tag-letter">Default</span> }
+                                @if (!cv.HasText) { <span class="tag">No text</span> }
+                            </span>
+                        </button>
+                    }
+                </div>
+                @if (cvs.Count > 1)
+                {
+                    <button type="button" class="carousel-btn" aria-label="Next CV" @onclick="() => ScrollAsync(1)">&#8250;</button>
+                }
+            </div>
         }
 
-        <label class="field">
-            <span>CV text</span>
-            <textarea rows="16" @bind="cvText" @bind:event="oninput" placeholder="Paste your CV here, or upload a file above."></textarea>
+        <label class="field cv-upload">
+            <span>Upload CV (PDF, up to 10 MB)</span>
+            <InputFile OnChange="UploadAsync" accept=".pdf,application/pdf" multiple disabled="@busy" />
         </label>
-        <p class="muted">@WordCount(cvText) words</p>
+        @if (busy)
+        {
+            <p class="muted">@busyText</p>
+        }
+        @if (uploadMessage is not null)
+        {
+            <p class="@(uploadIsError ? "map-status map-status-error" : "queue-message")" role="status">@uploadMessage</p>
+        }
     </section>
 
     <section class="panel" aria-label="Gemini settings">
@@ -96,68 +131,219 @@ else
     }
 }
 
+@if (viewing is { } v)
+{
+    <div class="overlay" @onclick="CloseCv">
+        <div class="modal modal-wide" role="dialog" aria-modal="true" aria-label="@v.Name" @onclick:stopPropagation>
+            <button type="button" class="close" @onclick="CloseCv" aria-label="Close">Close</button>
+            <h2>@v.Name</h2>
+            <p class="muted">
+                Uploaded @v.UploadedAt.ToLocalTime().ToString("d MMM yyyy")@(v.IsDefault ? " · Default for cover letters" : "")
+            </p>
+
+            @if (v.HasPdf)
+            {
+                <iframe class="cv-frame" src="@PdfUrl(v)" title="@v.Name"></iframe>
+                <p class="muted"><a href="@PdfUrl(v)" target="_blank" rel="noopener">Open in a new tab</a></p>
+            }
+            else
+            {
+                <p class="muted">This CV was pasted as text before PDFs could be uploaded, so there is no PDF to show.</p>
+            }
+
+            <details open="@(!v.HasPdf || !v.HasText)">
+                <summary>Text sent to Gemini</summary>
+                <label class="field">
+                    <span>CV text</span>
+                    <textarea rows="14" @bind="viewText" @bind:event="oninput"></textarea>
+                </label>
+                <p class="muted">@WordCount(viewText) words</p>
+                <div class="actions">
+                    <button type="button" class="primary" @onclick="SaveTextAsync" disabled="@(viewText.Trim() == viewSavedText.Trim())">Save text</button>
+                </div>
+            </details>
+
+            <div class="actions">
+                <button type="button" class="secondary" @onclick="SetDefaultAsync" disabled="@v.IsDefault">Use for cover letters by default</button>
+                @if (confirmDelete)
+                {
+                    <span class="confirm-text">Delete this CV? Saved cover letters aren't affected.</span>
+                    <button type="button" class="primary" @onclick="DeleteCvAsync">Delete</button>
+                    <button type="button" class="link-button" @onclick="() => confirmDelete = false">Cancel</button>
+                }
+                else
+                {
+                    <button type="button" class="link-button" @onclick="() => confirmDelete = true">Delete CV</button>
+                }
+            </div>
+            @if (viewMessage is not null)
+            {
+                <p class="queue-message" role="status">@viewMessage</p>
+            }
+        </div>
+    </div>
+}
+
 @code {
     private DocumentSettings? settings;
-    private string cvText = "", apiKey = "", model = "", prompt = "";
-    private string? pendingFileName;
+    private string apiKey = "", model = "", prompt = "";
     private bool busy, isError;
     private string busyText = "";
     private string? message;
 
+    private List<CvInfo> cvs = new();
+    private ElementReference track;
+    private string? uploadMessage;
+    private bool uploadIsError;
+
+    private CvInfo? viewing;
+    private string viewText = "", viewSavedText = "";
+    private string? viewMessage;
+    private bool confirmDelete;
+
+    private const int MaxFilesAtOnce = 10;
+
     protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (cvs.Count == 0) return;
+        try
+        {
+            // Draws a first-page preview on each card that doesn't have one yet. Cards that fail keep their label.
+            await JS.InvokeVoidAsync("cvs.renderThumbs");
+        }
+        catch (JSException) { }
+        catch (JSDisconnectedException) { }     // the page was closed while it was drawing
+        catch (InvalidOperationException) { }
+    }
 
     private async Task LoadAsync()
     {
         await using var db = await DocsFactory.CreateDbContextAsync();
         settings = await db.GetSettingsAsync();
-        cvText = settings.CvText;
         apiKey = settings.GeminiApiKey;
         model = settings.EffectiveModel;
         prompt = settings.EffectivePrompt;
+        cvs = await Cvs.ListAsync();
     }
+
+    private async Task ScrollAsync(int direction) => await JS.InvokeVoidAsync("cvs.scroll", track, direction);
+
+    private static string PdfUrl(CvInfo cv) => $"api/cvs/{Uri.EscapeDataString(cv.Id)}/pdf";
 
     private async Task UploadAsync(InputFileChangeEventArgs e)
     {
-        message = null;
-        var file = e.File;
-        if (file.Size > CoverLetterService.MaxCvBytes)
-        {
-            Show("That file is over 10 MB.", error: true);
-            return;
-        }
-
+        uploadMessage = null;
         busy = true;
-        busyText = "Reading your CV...";
-        StateHasChanged();
+        var notes = new List<string>();
+        var saved = 0;
+        var anyProblem = false;
         try
         {
             // Save the key first so a PDF can be read with the key just typed in.
-            if (Path.GetExtension(file.Name).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
-                await SaveSettingsAsync(includeCv: false);
+            await SaveSettingsAsync();
 
-            using var ms = new MemoryStream();
-            await using (var s = file.OpenReadStream(CoverLetterService.MaxCvBytes)) await s.CopyToAsync(ms);
-
-            var text = await Letters.ReadCvAsync(file.Name, ms.ToArray());
-            if (text.Trim() == "")
+            foreach (var file in e.GetMultipleFiles(MaxFilesAtOnce))
             {
-                Show("No text was found in that file. If it's a scanned image, paste the text instead.", error: true);
-                return;
+                busyText = $"Reading {file.Name}...";
+                StateHasChanged();
+
+                if (!Path.GetExtension(file.Name).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+                {
+                    notes.Add($"{file.Name}: only PDF files can be uploaded.");
+                    anyProblem = true;
+                    continue;
+                }
+                if (file.Size > CoverLetterService.MaxCvBytes)
+                {
+                    notes.Add($"{file.Name}: over 10 MB.");
+                    anyProblem = true;
+                    continue;
+                }
+
+                using var ms = new MemoryStream();
+                await using (var s = file.OpenReadStream(CoverLetterService.MaxCvBytes)) await s.CopyToAsync(ms);
+                var bytes = ms.ToArray();
+                if (!CvService.LooksLikePdf(bytes))
+                {
+                    notes.Add($"{file.Name}: that doesn't look like a PDF.");
+                    anyProblem = true;
+                    continue;
+                }
+
+                // A CV whose text can't be read is still kept, so the upload isn't lost. Its text can be pasted in.
+                var text = "";
+                try { text = await Letters.ReadCvAsync(file.Name, bytes); }
+                catch (Exception ex)
+                {
+                    notes.Add($"{file.Name}: saved, but its text couldn't be read ({ex.Message}) Open it and paste the text in.");
+                    anyProblem = true;
+                }
+                if (text.Trim() == "" && !notes.Any(n => n.StartsWith(file.Name + ":")))
+                {
+                    notes.Add($"{file.Name}: saved, but no text was found in it (is it a scan?). Open it and paste the text in.");
+                    anyProblem = true;
+                }
+
+                await Cvs.AddAsync(file.Name, bytes, text);
+                saved++;
             }
 
-            cvText = text;
-            pendingFileName = file.Name;
-            await SaveSettingsAsync(includeCv: true);
-            Show($"Read {file.Name} and saved it. Check the text below and fix anything that didn't come through.", error: false);
+            cvs = await Cvs.ListAsync();
         }
         catch (Exception ex)
         {
-            Show(ex.Message, error: true);
+            notes.Add(ex.Message);
+            anyProblem = true;
         }
         finally
         {
             busy = false;
         }
+
+        var head = saved switch { 0 => "", 1 => "Saved 1 CV. ", _ => $"Saved {saved} CVs. " };
+        uploadMessage = (head + string.Join(" ", notes)).Trim();
+        uploadIsError = anyProblem;
+        if (uploadMessage == "") uploadMessage = null;
+    }
+
+    private async Task OpenCvAsync(CvInfo cv)
+    {
+        viewing = cv;
+        viewMessage = null;
+        confirmDelete = false;
+        viewText = viewSavedText = await Cvs.TextAsync(cv.Id);
+    }
+
+    private void CloseCv() => viewing = null;
+
+    private async Task SaveTextAsync()
+    {
+        if (viewing is null) return;
+        await Cvs.SaveTextAsync(viewing.Id, viewText);
+        viewSavedText = viewText;
+        cvs = await Cvs.ListAsync();
+        viewing = cvs.FirstOrDefault(c => c.Id == viewing.Id);
+        viewMessage = "Text saved.";
+    }
+
+    private async Task SetDefaultAsync()
+    {
+        if (viewing is null) return;
+        await Cvs.SetDefaultAsync(viewing.Id);
+        cvs = await Cvs.ListAsync();
+        viewing = cvs.FirstOrDefault(c => c.Id == viewing.Id);
+        viewMessage = "Cover letters will use this CV unless you choose another.";
+    }
+
+    private async Task DeleteCvAsync()
+    {
+        if (viewing is null) return;
+        await Cvs.DeleteAsync(viewing.Id);
+        viewing = null;
+        confirmDelete = false;
+        cvs = await Cvs.ListAsync();
     }
 
     private async Task SaveAsync()
@@ -166,7 +352,7 @@ else
         busyText = "Saving...";
         try
         {
-            await SaveSettingsAsync(includeCv: true);
+            await SaveSettingsAsync();
             Show("Saved.", error: false);
         }
         catch (Exception ex)
@@ -179,7 +365,8 @@ else
         }
     }
 
-    private async Task SaveSettingsAsync(bool includeCv)
+    /// <summary>Saves the Gemini key and model, and the prompt.</summary>
+    private async Task SaveSettingsAsync()
     {
         await using var db = await DocsFactory.CreateDbContextAsync();
         var s = await db.GetSettingsAsync();
@@ -187,17 +374,6 @@ else
         s.Model = string.IsNullOrWhiteSpace(model) ? DocumentSettings.DefaultModel : model.Trim();
         // Store an empty prompt when it matches the default, so later improvements to the default reach you.
         s.Prompt = prompt.Trim() == CoverLetterPrompt.Default.Trim() ? "" : prompt;
-
-        if (includeCv && cvText.Trim() != s.CvText.Trim())
-        {
-            s.CvText = cvText.Trim();
-            s.CvUpdatedAt = DateTime.UtcNow;
-        }
-        if (includeCv && pendingFileName is not null)
-        {
-            s.CvFileName = pendingFileName;
-            pendingFileName = null;
-        }
 
         await db.SaveChangesAsync();
         settings = s;
