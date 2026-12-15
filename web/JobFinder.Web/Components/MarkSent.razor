@@ -1,0 +1,42 @@
+@* The "Mark as sent" button on a card, with a confirm step where the date can be changed. *@
+
+@* Clicks and key presses stop here, so they don't also open the card behind. *@
+<div class="card-actions" @onclick:stopPropagation @onkeydown:stopPropagation>
+    @if (confirming)
+    {
+        <span class="confirm-text">Mark as sent?</span>
+        <input type="date" aria-label="Date sent" @bind="date" max="@DateTime.Today.ToString("yyyy-MM-dd")" />
+        <button type="button" class="primary small" @onclick="ConfirmAsync">Confirm</button>
+        <button type="button" class="link-button" @onclick="() => confirming = false">Cancel</button>
+    }
+    else
+    {
+        <button type="button" class="secondary small" @onclick="Start">Mark as sent</button>
+    }
+</div>
+
+@code {
+    /// <summary>Called with the time the application was sent (UTC).</summary>
+    [Parameter] public EventCallback<DateTime> OnConfirm { get; set; }
+
+    private bool confirming;
+    private DateTime date;
+
+    private void Start()
+    {
+        date = DateTime.Today;
+        confirming = true;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        confirming = false;
+
+        // Today (or a date not yet reached) means now. An earlier date is stored as midday, so it stays on that day.
+        var sentAt = date.Date >= DateTime.Today
+            ? DateTime.UtcNow
+            : DateTime.SpecifyKind(date.Date.AddHours(12), DateTimeKind.Local).ToUniversalTime();
+
+        await OnConfirm.InvokeAsync(sentAt);
+    }
+}

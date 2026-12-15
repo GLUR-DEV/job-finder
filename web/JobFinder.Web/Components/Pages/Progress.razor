@@ -1,0 +1,183 @@
+@page "/progress"
+@inject ApplicationService Applications
+
+<PageTitle>Progress - Job Finder</PageTitle>
+
+<p class="result-count" aria-live="polite">
+    @if (loading)
+    {
+        <text>Loading applications...</text>
+    }
+    else
+    {
+        <text>@all.Count @(all.Count == 1 ? "application" : "applications")</text>
+    }
+</p>
+
+@if (!loading && all.Count == 0)
+{
+    <div class="empty">
+        <p>No applications yet. After you apply for a job, click Mark as sent on its card on the Jobs or Favourites page.</p>
+    </div>
+}
+else if (!loading)
+{
+    <div class="board">
+        @foreach (var column in Columns)
+        {
+            var status = column.Status;
+            var items = InColumn(status);
+            <section class="column @(dragged is not null && over == status ? "column-over" : "")" aria-label="@column.Title"
+                     @ondragover:preventDefault @ondrop:preventDefault
+                     @ondragenter="() => over = status"
+                     @ondrop="() => DropAsync(status)">
+                <h2>@column.Title <span class="muted">@items.Count</span></h2>
+
+                @foreach (var a in items)
+                {
+                    <article @key="a.JobId" class="card @(a.Source == JobSources.TradeMe ? "card-trademe" : "")"
+                             draggable="true" @ondragstart="() => dragged = a.JobId" @ondragend="EndDrag"
+                             role="button" tabindex="0" @onclick="() => Open(a)" @onkeydown="e => OnKey(e, a)">
+                        <h2>@a.Title</h2>
+                        @if (a.Company != "") { <p class="company">@a.Company</p> }
+                        @if (a.Location != "") { <p class="location">@a.Location</p> }
+                        <div class="tags">
+                            <span class="tag @(a.Source == JobSources.TradeMe ? "tag-source" : "")">@JobSources.Label(a.Source)</span>
+                            @if (a.CoverLetter != "") { <span class="tag">Cover letter</span> }
+                            @if (a.Notes != "") { <span class="tag">Notes</span> }
+                        </div>
+                        <p class="note-line">@Dates(a)</p>
+
+                        <div class="card-actions" @onclick:stopPropagation @onkeydown:stopPropagation>
+                            @if (removing == a.JobId)
+                            {
+                                <span class="confirm-text">Remove, with its notes and copies?</span>
+                                <button type="button" class="primary small" @onclick="() => RemoveAsync(a)">Remove</button>
+                                <button type="button" class="link-button" @onclick="() => removing = null">Cancel</button>
+                            }
+                            else
+                            {
+                                foreach (var target in Columns.Where(c => c.Status != status))
+                                {
+                                    <button type="button" class="secondary small" @onclick="() => MoveAsync(a.JobId, target.Status)">@target.Button</button>
+                                }
+                                <button type="button" class="link-button" @onclick="() => removing = a.JobId">Remove</button>
+                            }
+                        </div>
+                    </article>
+                }
+            </section>
+        }
+    </div>
+}
+
+@if (selected is { } sel)
+{
+    <div class="overlay" @onclick="Close">
+        <div class="modal" role="dialog" aria-modal="true" aria-label="@sel.Title" @onclick:stopPropagation>
+            <button type="button" class="close" @onclick="Close" aria-label="Close">Close</button>
+            <h2>@sel.Title</h2>
+            <p class="muted">@Dates(sel)</p>
+            @if (sel.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                <p><a href="@sel.Url" target="_blank" rel="noopener noreferrer">Open the listing on @JobSources.Label(sel.Source)</a></p>
+            }
+
+            <label class="field">
+                <span>Notes (saved when you click away)</span>
+                <textarea rows="5" @bind="notes" @bind:after="SaveNotesAsync"></textarea>
+            </label>
+
+            <h3>Cover letter as sent</h3>
+            @if (sel.CoverLetter == "")
+            {
+                <p class="muted">No saved cover letter when this was marked sent.</p>
+            }
+            else
+            {
+                <p class="kept-letter">@sel.CoverLetter</p>
+            }
+
+            <h3>Job ad as it was</h3>
+            <DetailList Rows="ApplicationService.AdRows(sel)" />
+        </div>
+    </div>
+}
+
+@code {
+    private record Column(ApplicationStatus Status, string Title, string Button);
+
+    private static readonly Column[] Columns =
+    {
+        new(ApplicationStatus.Sent, "Application sent", "Back to sent"),
+        new(ApplicationStatus.Responded, "Responded", "Responded"),
+        new(ApplicationStatus.Rejected, "Rejected", "Rejected"),
+    };
+
+    private bool loading = true;
+    private List<JobApplication> all = new();
+    private JobApplication? selected;
+    private string notes = "";
+    private string? dragged, removing;
+    private ApplicationStatus over;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        all = await Applications.AllAsync();
+        loading = false;
+    }
+
+    private List<JobApplication> InColumn(ApplicationStatus status) => all.Where(a => a.Status == status).ToList();
+
+    private static string Dates(JobApplication a)
+    {
+        var parts = new List<string> { $"Sent {ApplicationIndex.LocalDate(a.SentAt)}" };
+        if (a.RespondedAt is { } responded) parts.Add($"responded {ApplicationIndex.LocalDate(responded)}");
+        if (a.RejectedAt is { } rejected) parts.Add($"rejected {ApplicationIndex.LocalDate(rejected)}");
+        return string.Join(" · ", parts);
+    }
+
+    private async Task MoveAsync(string jobId, ApplicationStatus status)
+    {
+        await Applications.SetStatusAsync(jobId, status);
+        await LoadAsync();
+    }
+
+    private async Task DropAsync(ApplicationStatus status)
+    {
+        if (dragged is not { } jobId) return;   // something other than a card was dropped
+        EndDrag();
+        await MoveAsync(jobId, status);
+    }
+
+    private void EndDrag() => dragged = null;
+
+    private async Task RemoveAsync(JobApplication a)
+    {
+        removing = null;
+        await Applications.RemoveAsync(a.JobId);
+        await LoadAsync();
+    }
+
+    private void Open(JobApplication a)
+    {
+        selected = a;
+        notes = a.Notes;
+    }
+
+    private void OnKey(KeyboardEventArgs e, JobApplication a)
+    {
+        if (e.Key is "Enter" or " ") Open(a);
+    }
+
+    private async Task SaveNotesAsync()
+    {
+        if (selected is null) return;
+        selected.Notes = notes;
+        await Applications.SaveNotesAsync(selected.JobId, notes);
+    }
+
+    private void Close() => selected = null;
+}

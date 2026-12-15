@@ -30,7 +30,7 @@ Everything runs locally on your own machine. The extension talks to the site at 
 
 ## Features
 
-### Chrome extension (Manifest V3, v1.7.0)
+### Chrome extension (Manifest V3, v1.8.0)
 - **Scrape this page**: reads every job card on the current SEEK or Trade Me search results page.
 - **Scrape all pages**: walks through up to **25 pages** of results in a background tab, with a 1-second pause between pages. It stops when it reaches the last page, sees repeated results, gets redirected, or has collected the total SEEK reports. Results are saved page by page, so closing the popup loses nothing.
 - **Send to site**: uploads saved jobs to the web app in batches of 200 (it updates jobs by id or adds new ones).
@@ -45,6 +45,7 @@ Everything runs locally on your own machine. The extension talks to the site at 
 |---|---|---|
 | **Jobs** | `/` | Browse every scraped job, one site at a time (SEEK or Trade Me). You can filter by keyword, location (SEEK) or district (Trade Me), work type, classification, sub-classification, listed date (1/3/7/14/30 days) and applicant strength. Filtered jobs can be **queued for a detail scrape**. |
 | **Favourites** | `/favourites` | Jobs whose full detail page has been scraped. Adds the **Contact** filter (phone / email / both / none) and the **Hours** filter (whether the ad lists work hours). Also shows detail-page data next to the card data, and the cover letter for each job. |
+| **Progress** | `/progress` | A Kanban board of applications you've marked as sent, in columns Application sent, Responded and Rejected. Drag cards between columns, open a job to see its kept cover letter and ad, and add notes. |
 | **Map** | `/map` | A Leaflet map showing how many matching jobs are in each suburb or district. Auckland suburbs use official boundary outlines (`auckland-suburbs.geojson`), and Trade Me districts use `trademe-districts.geojson`. Other places are looked up once on OpenStreetMap Nominatim and cached. Click an area to open the Jobs or Favourites page filtered to it. |
 | **Watch** | `/watch` | Set up the automatic rescans of a saved SEEK and/or Trade Me search. You choose how often they run, which new jobs should notify you, and the ntfy phone notification settings. |
 | **Documents** | `/documents` | Upload or paste your CV (.pdf, .docx, .txt, .md), enter your Gemini API key and model, and edit the cover-letter prompt template. |
@@ -208,7 +209,7 @@ All endpoints are served by `Program.cs` and used by the extension. They have no
 
 ## Data storage
 
-Four SQLite databases are created next to the app with `EnsureCreated()`. There are no EF migrations, apart from `WatchSchema.Upgrade`, which adds newer columns to an existing `watch.db`.
+Five SQLite databases are created next to the app with `EnsureCreated()`. There are no EF migrations, apart from `WatchSchema.Upgrade`, which adds newer columns to an existing `watch.db`.
 
 <img width="1600" height="1000" alt="job-finder-01-process-wireframe-data-model" src="https://github.com/user-attachments/assets/72a38536-c4bf-4731-bbaa-4f69c8d4c5bb" />
 
@@ -228,11 +229,12 @@ job-finder/
         ├── appsettings.json      Connection strings & logging
         ├── Components/
         │   ├── App.razor, Routes.razor, Layout/MainLayout.razor
-        │   ├── JobCard.razor, DetailList.razor
-        │   └── Pages/            Jobs, Favourites, Map, Watch, Documents
+        │   ├── JobCard.razor, DetailList.razor, MarkSent.razor
+        │   └── Pages/            Jobs, Favourites, Progress, Map, Watch, Documents
         ├── Data/
         │   ├── Job*.cs           Entities, DTOs, mappers, ingest, queries, filter
         │   ├── Watch*.cs         Watch settings, schema upgrade, scheduling service
+        │   ├── ApplicationIndex.cs, ApplicationService.cs, ApplicationsDbContext.cs   Sent applications and the Progress page
         │   ├── NtfyClient.cs     Push notifications
         │   ├── District*.cs, SuburbBoundaries.cs, TradeMeBoundaries.cs   Map outlines
         │   ├── GeminiClient.cs, CoverLetter*.cs, WordDocs.cs, DocumentsDbContext.cs
@@ -253,6 +255,7 @@ job-finder/
   "Jobs": "Data Source=jobs.db",
   "Districts": "Data Source=districts.db",
   "Watch": "Data Source=watch.db",
+  "Applications": "Data Source=applications.db",
   "Documents": "Data Source=documents.db"
 }
 ```

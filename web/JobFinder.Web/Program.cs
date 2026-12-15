@@ -16,7 +16,7 @@ builder.Services.AddDbContextFactory<DistrictDbContext>(o =>
 builder.Services.AddHttpClient("nominatim", c =>
 {
     c.BaseAddress = new Uri("https://nominatim.openstreetmap.org/");
-    c.DefaultRequestHeaders.UserAgent.ParseAdd("JobFinder/1.7.0 (personal job search tool; https://github.com/GLUR-DEV/job-finder)");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("JobFinder/1.8.0 (personal job search tool; https://github.com/GLUR-DEV/job-finder)");
     c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
 });
 builder.Services.AddSingleton<SuburbBoundaries>();
@@ -45,6 +45,11 @@ builder.Services.AddHttpClient("gemini", c =>
 builder.Services.AddSingleton<GeminiClient>();
 builder.Services.AddSingleton<CoverLetterService>();
 
+// Sent applications, shown on the Progress page, live in their own database (applications.db).
+builder.Services.AddDbContextFactory<ApplicationsDbContext>(o =>
+    o.UseSqlite(builder.Configuration.GetConnectionString("Applications") ?? "Data Source=applications.db"));
+builder.Services.AddSingleton<ApplicationService>();
+
 var app = builder.Build();
 
 // Create the SQLite file and tables on first run.
@@ -66,6 +71,10 @@ using (var scope = app.Services.CreateScope())
     var docsFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<DocumentsDbContext>>();
     using var docsDb = docsFactory.CreateDbContext();
     docsDb.Database.EnsureCreated();
+
+    var applicationsFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ApplicationsDbContext>>();
+    using var applicationsDb = applicationsFactory.CreateDbContext();
+    applicationsDb.Database.EnsureCreated();
 
     // Replace any circles or "not found" results from earlier runs with official Auckland suburb outlines.
     scope.ServiceProvider.GetRequiredService<DistrictLookupService>().ApplyOfficialBoundaries();

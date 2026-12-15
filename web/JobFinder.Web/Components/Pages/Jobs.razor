@@ -1,6 +1,7 @@
 @page "/"
 @inherits FilteredPageBase
 @inject IDbContextFactory<JobDbContext> DbFactory
+@inject ApplicationService Applications
 
 <PageTitle>Job Finder</PageTitle>
 
@@ -148,7 +149,9 @@
 <div class="cards">
     @foreach (var job in jobs)
     {
-        <JobCard Item="job" OnSelected="Select" />
+        <JobCard @key="job.Id" Item="job" OnSelected="Select"
+                 Applied="applications.For(job.Id)" RepostOf="applications.RepostOf(job)"
+                 OnMarkSent="sentAt => MarkSentAsync(job, sentAt)" />
     }
 </div>
 
@@ -178,7 +181,8 @@
     /// <summary>The most jobs that can be queued for a detail scrape in one go.</summary>
     private const int MaxQueue = 75;
 
-    private int pageNumber = 1, total, queueCount;
+    private int pageNumber = 1, total, queueCount, appliedCount;
+    private ApplicationIndex applications = ApplicationIndex.Empty;
     private bool loading = true;
     private string queueMessage = "";
 
@@ -193,12 +197,17 @@
     private bool IsTradeMe => Filter.Source == JobSources.TradeMe;
 
     // The page shows one site at a time, so everything filtered is from that site and can be queued.
-    private bool CanQueue => !loading && total > 0 && total <= MaxQueue;
+    // Jobs already applied for are left out of the queue.
+    private int Queueable => total - appliedCount;
+
+    private bool CanQueue => !loading && Queueable > 0 && Queueable <= MaxQueue;
 
     private string QueueNote =>
         total == 0 ? "" :
-        total > MaxQueue ? $"Too many jobs to queue ({total}). Narrow the filters to {MaxQueue} or fewer." :
-        $"Queues the {total} filtered {JobSources.Label(Filter.Source)} {(total == 1 ? "job" : "jobs")} so the extension can scrape their full details.";
+        Queueable == 0 ? "You've applied for all of these, so there is nothing to queue." :
+        Queueable > MaxQueue ? $"Too many jobs to queue ({Queueable}). Narrow the filters to {MaxQueue} or fewer." :
+        $"Queues the {Queueable} filtered {JobSources.Label(Filter.Source)} {(Queueable == 1 ? "job" : "jobs")} so the extension can scrape their full details." +
+        (appliedCount > 0 ? $" {appliedCount} already applied for {(appliedCount == 1 ? "is" : "are")} left out." : "");
 
     protected override async Task OnInitializedAsync() => await LoadQueueCountAsync();
 
@@ -268,7 +277,23 @@
             .Take(PageSize)
             .ToListAsync();
 
+        await LoadApplicationsAsync(db);
         loading = false;
+    }
+
+    private async Task LoadApplicationsAsync(JobDbContext db)
+    {
+        applications = await Applications.IndexAsync();
+        var appliedIds = applications.JobIds;
+        appliedCount = await FilteredJobs(db).CountAsync(j => appliedIds.Contains(j.Id));
+    }
+
+    private async Task MarkSentAsync(Job job, DateTime sentAtUtc)
+    {
+        await Applications.MarkSentAsync(job.Id, sentAtUtc);
+        await using var db = await DbFactory.CreateDbContextAsync();
+        await LoadApplicationsAsync(db);
+        await LoadQueueCountAsync();   // marking takes the job off the queue
     }
 
     private async Task ApplyFiltersAsync()
@@ -325,7 +350,10 @@
     {
         await using var db = await DbFactory.CreateDbContextAsync();
 
-        var ids = await InDisplayOrder(FilteredJobs(db)).Select(j => j.Id).ToListAsync();
+        var applied = (await Applications.IndexAsync()).JobIds.ToHashSet();
+        var ids = (await InDisplayOrder(FilteredJobs(db)).Select(j => j.Id).ToListAsync())
+            .Where(id => !applied.Contains(id))
+            .ToList();
 
         if (ids.Count == 0 || ids.Count > MaxQueue)
         {

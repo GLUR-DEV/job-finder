@@ -4,6 +4,14 @@
     @if (Item.Location != "") { <p class="location">@Item.Location</p> }
 
     <div class="tags">
+        @if (Applied is not null)
+        {
+            <span class="tag tag-applied tag-applied-@(Applied.Status.ToString().ToLowerInvariant())">@AppliedText(Applied)</span>
+        }
+        else if (RepostOf is not null)
+        {
+            <span class="tag tag-repost" title="Same title and company as a job you applied to on @ApplicationIndex.LocalDate(RepostOf.SentAt)">May have applied</span>
+        }
         @if (IsTradeMe)
         {
             <span class="tag tag-source">Trade Me</span>
@@ -40,6 +48,10 @@
     @if (Item.BulletPoints != "") { <p class="summary">@Item.BulletPoints</p> }
     @if (Item.Listed != "") { <p class="listed">@Item.Listed</p> }
     @if (Note is not null) { <p class="note-line">@Note</p> }
+    @if (Applied is null && OnMarkSent.HasDelegate)
+    {
+        <MarkSent OnConfirm="OnMarkSent" />
+    }
 </article>
 
 @code {
@@ -52,9 +64,26 @@
     /// <summary>Optional small line at the bottom of the card.</summary>
     [Parameter] public string? Note { get; set; }
 
+    /// <summary>Set when an application has been sent for this job. The card is then faded.</summary>
+    [Parameter] public ApplicationMark? Applied { get; set; }
+
+    /// <summary>Set when this looks like a repost of a job already applied for.</summary>
+    [Parameter] public ApplicationMark? RepostOf { get; set; }
+
+    /// <summary>Called when the card's Mark as sent step is confirmed, with the time sent (UTC).</summary>
+    [Parameter] public EventCallback<DateTime> OnMarkSent { get; set; }
+
     private bool IsTradeMe => Item.Source == JobSources.TradeMe;
 
-    private string CardClass => IsTradeMe ? "card card-trademe" : "card";
+    private string CardClass =>
+        "card" + (IsTradeMe ? " card-trademe" : "") + (Applied is not null ? " card-applied" : "");
+
+    private static string AppliedText(ApplicationMark a) => a.Status switch
+    {
+        ApplicationStatus.Responded => "Responded",
+        ApplicationStatus.Rejected => "Rejected",
+        _ => $"Applied {ApplicationIndex.LocalDate(a.SentAt)}",
+    };
 
     private async Task OnKey(KeyboardEventArgs e)
     {

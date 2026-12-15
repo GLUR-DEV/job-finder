@@ -74,6 +74,7 @@ public class WatchService(
     IDbContextFactory<WatchDbContext> watchFactory,
     IDbContextFactory<JobDbContext> jobFactory,
     NtfyClient ntfy,
+    ApplicationService applications,
     ILogger<WatchService> log)
 {
     /// <summary>A scan handed to the extension is given this long to report back before it is considered lost.</summary>
@@ -363,10 +364,14 @@ public class WatchService(
         await using var tx = await db.Database.BeginTransactionAsync();
 
         var ingest = await JobIngest.UpsertAsync(db, jobs, now);
-        var matches = await MatchesAsync(db, w, ingest.AddedIds);
+        // No alert for a job already applied for. A likely repost still alerts, and says so.
+        var applied = await applications.IndexAsync();
+        var matches = (await MatchesAsync(db, w, ingest.AddedIds))
+            .Where(j => applied.For(j.Id) is null)
+            .ToList();
 
         var sent = "Nothing to notify.";
-        if (matches.Count > 0) sent = await NotifyAsync(w, topic, matches);
+        if (matches.Count > 0) sent = await NotifyAsync(w, topic, matches, applied);
 
         await tx.CommitAsync();
 
@@ -418,24 +423,26 @@ public class WatchService(
         return true;
     }
 
-    private async Task<string> NotifyAsync(WatchSettings w, string topic, IReadOnlyList<Job> matches)
+    private async Task<string> NotifyAsync(WatchSettings w, string topic, IReadOnlyList<Job> matches, ApplicationIndex applied)
     {
         if (matches.Count <= MaxIndividual)
         {
-            foreach (var j in matches) await ntfy.SendAsync(topic, ForJob(j));
+            foreach (var j in matches) await ntfy.SendAsync(topic, ForJob(j, applied.RepostOf(j)));
             return matches.Count == 1 ? "Sent 1 notification." : $"Sent {matches.Count} notifications.";
         }
 
-        await ntfy.SendAsync(topic, Summary(w, matches));
+        await ntfy.SendAsync(topic, Summary(w, matches, applied));
         return $"Sent one summary notification for {matches.Count} jobs.";
     }
 
     /// <summary>Both sites share one ntfy topic, so Trade Me notifications start with "[Trade Me]" to tell them apart.</summary>
     private static string TitlePrefix(string source) => source == JobSources.TradeMe ? "[Trade Me] " : "";
 
-    private static NtfyMessage ForJob(Job j)
+    private static NtfyMessage ForJob(Job j, ApplicationMark? repostOf)
     {
         var lines = new List<string>();
+        if (repostOf is not null)
+            lines.Add($"May have applied: same title and company as an application sent {ApplicationIndex.LocalDate(repostOf.SentAt)}");
 
         var who = string.Join(" · ", new[] { j.Company, j.Location }.Where(s => s != ""));
         if (who != "") lines.Add(who);
@@ -453,14 +460,15 @@ public class WatchService(
             new[] { "briefcase" });
     }
 
-    private static NtfyMessage Summary(WatchSettings w, IReadOnlyList<Job> matches)
+    private static NtfyMessage Summary(WatchSettings w, IReadOnlyList<Job> matches, ApplicationIndex applied)
     {
         var lines = matches.Take(SummaryLines).Select(j =>
             "• " + Truncate(
                 j.Title
                 + (j.Company != "" ? " - " + j.Company : "")
                 + (j.Location != "" ? $" ({j.Location})" : ""),
-                120));
+                120)
+            + (applied.RepostOf(j) is not null ? " [may have applied]" : ""));
 
         var text = string.Join("\n", lines);
         if (matches.Count > SummaryLines) text += $"\n+ {matches.Count - SummaryLines} more";

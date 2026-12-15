@@ -220,7 +220,7 @@ input[type="search"], select {
 
 /* Navigation */
 .site-header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 2rem; }
-.site-nav { display: flex; gap: 1.25rem; }
+.site-nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
 .site-nav a {
   padding: 0.25rem 0;
   color: var(--muted);
@@ -335,3 +335,52 @@ input[type="text"], input[type="password"] {
   border-radius: 6px;
 }
 details summary { cursor: pointer; margin-bottom: 0.5rem; }
+
+/* Applications: faded cards, status pills and the Mark as sent step.
+   The pill and buttons stay at full strength so they are still easy to read. */
+.card-applied > :not(.tags) { opacity: 0.5; }
+.card-applied .tags > :not(.tag-applied) { opacity: 0.5; }
+.tag-applied { font-weight: 600; border: 1px solid var(--accent); }
+.tags .tag-applied-sent { color: var(--accent-ink); background: var(--accent); }
+.tags .tag-applied-responded { color: var(--accent); background: var(--surface); }
+.tags .tag-applied-rejected { color: var(--muted); background: var(--surface); border-color: var(--muted); }
+.tags .tag-repost { font-weight: 600; background: transparent; border: 1px dashed var(--muted); }
+
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin-top: 0.4rem; cursor: default; }
+.card-actions .link-button { padding: 0; }
+.confirm-text { font-size: 0.9rem; font-weight: 600; }
+input[type="date"] {
+  padding: 0.3rem 0.5rem;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.secondary {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.small { padding: 0.25rem 0.7rem; font-size: 0.85rem; }
+
+/* Progress page */
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; align-items: start; margin-top: 1rem; }
+.column { display: flex; flex-direction: column; gap: 0.75rem; min-height: 12rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: 8px; }
+.column-over { border: 2px dashed var(--accent); padding: calc(0.75rem - 1px); }
+.column h2 { display: flex; justify-content: space-between; margin: 0; font-size: 1rem; }
+.column .card { overflow-wrap: anywhere; cursor: pointer; }
+.card[draggable="true"] { user-select: none; }
+
+@media (max-width: 800px) {
+  .board { grid-template-columns: 1fr; }
+  .column { min-height: 0; }
+}
+
+.kept-letter { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

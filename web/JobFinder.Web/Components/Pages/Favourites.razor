@@ -2,6 +2,7 @@
 @inherits FilteredPageBase
 @inject IDbContextFactory<JobDbContext> DbFactory
 @inject CoverLetterService Letters
+@inject ApplicationService Applications
 
 <PageTitle>Favourites - Job Finder</PageTitle>
 
@@ -108,7 +109,9 @@
 <div class="cards">
     @foreach (var job in items)
     {
-        <JobCard Item="job" ExtraTags="PillsFor(job)" Note="@($"Details scraped {JobDisplay.Utc(job.Detail!.ScrapedAt)}")" OnSelected="Select" />
+        <JobCard @key="job.Id" Item="job" ExtraTags="PillsFor(job)" Note="@($"Details scraped {JobDisplay.Utc(job.Detail!.ScrapedAt)}")" OnSelected="Select"
+                 Applied="applications.For(job.Id)" RepostOf="applications.RepostOf(job)"
+                 OnMarkSent="sentAt => MarkSentAsync(job, sentAt)" />
     }
 </div>
 
@@ -206,6 +209,7 @@
     private bool loading = true;
 
     private List<Job> items = new();
+    private ApplicationIndex applications = ApplicationIndex.Empty;
     private List<string> locations = new(), districts = new();
     private Job? selected;
 
@@ -310,7 +314,14 @@
         }
 
         withLetters = await Letters.JobIdsWithLettersAsync(items.Select(j => j.Id));
+        applications = await Applications.IndexAsync();
         loading = false;
+    }
+
+    private async Task MarkSentAsync(Job job, DateTime sentAtUtc)
+    {
+        await Applications.MarkSentAsync(job.Id, sentAtUtc);
+        applications = await Applications.IndexAsync();
     }
 
     private async Task ApplyAsync()
