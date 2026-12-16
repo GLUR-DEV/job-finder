@@ -11,6 +11,7 @@ public class ApplicationService(
 {
     /// <summary>
     /// Records that an application was sent, keeping a copy of the job ad and any saved cover letter.
+    /// Only favourites (jobs with scraped details) can be marked as sent, so anything else is ignored.
     /// The job also comes off the detail scrape queue. Does nothing if it is already recorded.
     /// </summary>
     public async Task MarkSentAsync(string jobId, DateTime sentAtUtc)
@@ -20,7 +21,7 @@ public class ApplicationService(
 
         await using var jobs = await jobsFactory.CreateDbContextAsync();
         var job = await jobs.Jobs.AsNoTracking().Include(j => j.Detail).FirstOrDefaultAsync(j => j.Id == jobId);
-        if (job is null) return;
+        if (job?.Detail is null) return;
 
         await using var docs = await docsFactory.CreateDbContextAsync();
         var letter = await docs.CoverLetters.AsNoTracking().FirstOrDefaultAsync(c => c.JobId == jobId);

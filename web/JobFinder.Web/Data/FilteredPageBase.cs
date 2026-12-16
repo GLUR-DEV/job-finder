@@ -23,6 +23,7 @@ public abstract class FilteredPageBase : ComponentBase
     [Parameter, SupplyParameterFromQuery(Name = "hours")] public string? QueryHours { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "source")] public string? QuerySource { get; set; }
     [Parameter, SupplyParameterFromQuery(Name = "district")] public string? QueryDistrict { get; set; }
+    [Parameter, SupplyParameterFromQuery(Name = "hideApplied")] public bool QueryHideApplied { get; set; }
 
     /// <summary>The filters currently applied on the page.</summary>
     protected JobFilter Filter { get; } = new();
@@ -34,12 +35,12 @@ public abstract class FilteredPageBase : ComponentBase
     protected bool ApplyQuery()
     {
         var signature = string.Join("|", QueryKeyword, QueryLocation, QueryWorkType, QueryClassification,
-            QuerySubClass, QueryListed, QueryApplicant, QueryContact, QueryHours, QuerySource, QueryDistrict);
+            QuerySubClass, QueryListed, QueryApplicant, QueryContact, QueryHours, QuerySource, QueryDistrict, QueryHideApplied);
         if (signature == lastQuery) return false;
 
         lastQuery = signature;
         Filter.Load(QueryKeyword, QueryLocation, QueryWorkType, QueryClassification, QuerySubClass,
-                    QueryListed, QueryApplicant, QueryContact, QueryHours, QuerySource, QueryDistrict);
+                    QueryListed, QueryApplicant, QueryContact, QueryHours, QuerySource, QueryDistrict, QueryHideApplied);
         return true;
     }
 }

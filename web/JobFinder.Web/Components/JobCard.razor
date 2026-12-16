@@ -1,4 +1,5 @@
-<article class="@CardClass" role="button" tabindex="0" @onclick="() => OnSelected.InvokeAsync(Item)" @onkeydown="OnKey">
+<article class="@CardClass" role="button" tabindex="0" @onclick="() => OnSelected.InvokeAsync(Item)" @onkeydown="OnKey"
+         @oncontextmenu="() => OnContextMenu.InvokeAsync(Item)" @oncontextmenu:preventDefault="OnContextMenu.HasDelegate">
     <h2>@Item.Title</h2>
     @if (Item.Company != "") { <p class="company">@Item.Company</p> }
     @if (Item.Location != "") { <p class="location">@Item.Location</p> }
@@ -57,6 +58,11 @@
 @code {
     [Parameter, EditorRequired] public Job Item { get; set; } = default!;
     [Parameter] public EventCallback<Job> OnSelected { get; set; }
+
+    /// <summary>
+    /// Called when the card is right-clicked. When nothing is attached the browser's own menu shows as usual.
+    /// </summary>
+    [Parameter] public EventCallback<Job> OnContextMenu { get; set; }
 
     /// <summary>Optional extra pills shown after the usual tags.</summary>
     [Parameter] public IReadOnlyList<Pill>? ExtraTags { get; set; }

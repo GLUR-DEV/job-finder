@@ -42,9 +42,15 @@ public class JobFilter
     /// <summary>Favourites only: "", "yes" or "no".</summary>
     public string Hours { get; set; } = "";
 
+    /// <summary>
+    /// Leaves out jobs that have been marked as sent. Applications live in their own database, so this is applied
+    /// by the pages with <see cref="JobQueries.ExcludeApplied"/> rather than inside <see cref="JobQueries.Apply"/>.
+    /// </summary>
+    public bool HideApplied { get; set; }
+
     public bool HasJobFilters =>
         Keyword.Trim() != "" || Location != "" || District != "" || WorkType != "" || Classification != "" ||
-        SubClass != "" || ListedDays != 0 || Applicant != "";
+        SubClass != "" || ListedDays != 0 || Applicant != "" || HideApplied;
 
     public bool HasFavouriteFilters => Contact != "" || Hours != "";
 
@@ -55,12 +61,13 @@ public class JobFilter
     {
         Keyword = Location = District = WorkType = Classification = SubClass = Applicant = Contact = Hours = "";
         ListedDays = 0;
+        HideApplied = false;
     }
 
     /// <summary>Fills the filter from query string values, ignoring anything it doesn't recognise.</summary>
     public void Load(string? keyword, string? location, string? workType, string? classification,
                      string? subClass, int? listed, string? applicant, string? contact, string? hours,
-                     string? source = null, string? district = null)
+                     string? source = null, string? district = null, bool hideApplied = false)
     {
         Keyword = keyword?.Trim() ?? "";
         Source = source is not null && SourceChoices.Contains(source) ? source : "";
@@ -73,6 +80,7 @@ public class JobFilter
         Applicant = ApplicantApplies && applicant is not null && ApplicantChoices.Contains(applicant) ? applicant : "";
         Contact = contact is not null && ContactChoices.Contains(contact) ? contact : "";
         Hours = hours is not null && HoursChoices.Contains(hours) ? hours : "";
+        HideApplied = hideApplied;
     }
 
     /// <summary>
@@ -97,6 +105,7 @@ public class JobFilter
         Add("subClass", SubClass);
         if (ListedDays > 0) Add("listed", ListedDays.ToString(CultureInfo.InvariantCulture));
         Add("applicant", Applicant);
+        if (HideApplied) Add("hideApplied", "true");
         if (includeFavourite)
         {
             Add("contact", Contact);

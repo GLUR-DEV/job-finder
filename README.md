@@ -30,7 +30,7 @@ Everything runs locally on your own machine. The extension talks to the site at 
 
 ## Features
 
-### Chrome extension (Manifest V3, v1.8.2)
+### Chrome extension (Manifest V3, v1.8.3)
 - **Scrape this page**: reads every job card on the current SEEK or Trade Me search results page.
 - **Scrape all pages**: walks through up to **25 pages** of results in a background tab, with a 1-second pause between pages. It stops when it reaches the last page, sees repeated results, gets redirected, or has collected the total SEEK reports. Results are saved page by page, so closing the popup loses nothing.
 - **Send to site**: uploads saved jobs to the web app in batches of 200 (it updates jobs by id or adds new ones).
@@ -43,8 +43,8 @@ Everything runs locally on your own machine. The extension talks to the site at 
 ### Web app (.NET 10, Blazor Server, EF Core + SQLite)
 | Page | Route | What it does |
 |---|---|---|
-| **Jobs** | `/` | Browse every scraped job, one site at a time (SEEK or Trade Me). You can filter by keyword, location (SEEK) or district (Trade Me), work type, classification, sub-classification, listed date (1/3/7/14/30 days) and applicant strength. Filtered jobs can be **queued for a detail scrape**. |
-| **Favourites** | `/favourites` | Jobs whose full detail page has been scraped. Adds the **Contact** filter (phone / email / both / none) and the **Hours** filter (whether the ad lists work hours). Also shows detail-page data next to the card data, and the cover letter for each job. |
+| **Jobs** | `/` | Browse every scraped job, one site at a time (SEEK or Trade Me). You can filter by keyword, location (SEEK) or district (Trade Me), work type, classification, sub-classification, listed date (1/3/7/14/30 days) and applicant strength, and hide jobs you've applied to. Filtered jobs can be **queued for a detail scrape**. |
+| **Favourites** | `/favourites` | Jobs whose full detail page has been scraped. Adds the **Contact** filter (phone / email / both / none), the **Hours** filter (whether the ad lists work hours), and the **Hide jobs I've applied to** checkbox. Work type, classification, sub-classification, listed date and applicant strength filters are also available. Click a job for its details; right-click a job to write or open its cover letter from your CV. |
 | **Progress** | `/progress` | A Kanban board of applications you've marked as sent, in columns Application sent, Responded and Rejected. Drag cards between columns, open a job to see its kept cover letter and ad, and add notes. |
 | **Map** | `/map` | A Leaflet map showing how many matching jobs are in each suburb or district. Auckland suburbs use official boundary outlines (`auckland-suburbs.geojson`), and Trade Me districts use `trademe-districts.geojson`. Other places are looked up once on OpenStreetMap Nominatim and cached. Click an area to open the Jobs or Favourites page filtered to it. |
 | **Watch** | `/watch` | Set up the automatic rescans of a saved SEEK and/or Trade Me search. You choose how often they run, which new jobs should notify you, and the ntfy phone notification settings. |

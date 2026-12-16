@@ -1,7 +1,7 @@
 @* The "Mark as sent" button on a card, with a confirm step where the date can be changed. *@
 
-@* Clicks and key presses stop here, so they don't also open the card behind. *@
-<div class="card-actions" @onclick:stopPropagation @onkeydown:stopPropagation>
+@* Clicks, key presses and right-clicks stop here, so they don't also open the card behind. *@
+<div class="card-actions" @onclick:stopPropagation @onkeydown:stopPropagation @oncontextmenu:stopPropagation>
     @if (confirming)
     {
         <span class="confirm-text">Mark as sent?</span>

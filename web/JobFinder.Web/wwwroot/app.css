@@ -457,3 +457,28 @@ input[type="date"] {
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; margin: 0.5rem 0; }
 .compare h3 { margin: 0.5rem 0 0.35rem; font-size: 0.95rem; }
 @media (max-width: 760px) { .compare { grid-template-columns: 1fr; } }
+
+/* Jobs and Favourites layout: filters down the left, cards on the right.
+   The Map and Watch pages keep using the plain .filters panel. */
+.page-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.filters-side {
+  grid-template-columns: 1fr;
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+}
+.filters-side .field-wide { grid-column: auto; }
+.filters-side .check { margin: 0.25rem 0; font-weight: 600; }
+.page-main { min-width: 0; }
+
+/* Result count on the left, the SEEK / Trade Me flipper on the right, above the cards */
+.page-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin: 0 0 0.75rem; }
+.page-top .result-count { margin: 0; }
+.page-top .mode-toggle { margin: 0 0 0 auto; }
+.page-hint { margin: 0 0 0.75rem; font-size: 0.9rem; color: var(--muted); }
+
+@media (max-width: 900px) {
+  .page-layout { grid-template-columns: 1fr; }
+  .filters-side { position: static; max-height: none; overflow-y: visible; }
+}

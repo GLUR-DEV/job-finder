@@ -5,164 +5,174 @@
 
 <PageTitle>Job Finder</PageTitle>
 
-<div class="mode-toggle" role="group" aria-label="Which site's jobs to show">
-    <button type="button" class="@(IsTradeMe ? "" : "active")" aria-pressed="@(!IsTradeMe)" @onclick="() => SetSourceAsync(JobSources.Seek)">SEEK</button>
-    <button type="button" class="@(IsTradeMe ? "active" : "")" aria-pressed="@IsTradeMe" @onclick="() => SetSourceAsync(JobSources.TradeMe)">Trade Me</button>
-</div>
-
-<section class="filters" aria-label="Job filters">
-    <label class="field field-wide">
-        <span>Keyword</span>
-        <input type="search" placeholder="Title, company or description"
-               @bind="Filter.Keyword" @bind:event="oninput" @bind:after="ApplyFiltersAsync" />
-    </label>
-
-    @* Trade Me only places a job in a large district, so it gets a District filter instead of Location. *@
-    @if (IsTradeMe)
-    {
-        <label class="field">
-            <span>District</span>
-            <select @bind="Filter.District" @bind:after="ApplyFiltersAsync">
-                <option value="">All districts</option>
-                @foreach (var d in districts)
-                {
-                    <option value="@d">@d</option>
-                }
-            </select>
+<div class="page-layout">
+    <section class="filters filters-side" aria-label="Job filters">
+        <label class="field field-wide">
+            <span>Keyword</span>
+            <input type="search" placeholder="Title, company or description"
+                   @bind="Filter.Keyword" @bind:event="oninput" @bind:after="ApplyFiltersAsync" />
         </label>
-    }
-    else
-    {
-        <label class="field">
-            <span>Location</span>
-            <select @bind="Filter.Location" @bind:after="ApplyFiltersAsync">
-                <option value="">All locations</option>
-                @foreach (var l in locations)
-                {
-                    <option value="@l">@l</option>
-                }
-            </select>
-        </label>
-    }
 
-    <label class="field">
-        <span>Work type</span>
-        <select @bind="Filter.WorkType" @bind:after="ApplyFiltersAsync">
-            <option value="">All work types</option>
-            @foreach (var w in workTypes)
-            {
-                <option value="@w">@w</option>
-            }
-        </select>
-    </label>
-
-    <label class="field">
-        <span>Classification</span>
-        <select @bind="Filter.Classification" @bind:after="OnClassificationChangedAsync">
-            <option value="">All classifications</option>
-            @foreach (var c in classifications)
-            {
-                <option value="@c">@c</option>
-            }
-        </select>
-    </label>
-
-    <label class="field">
-        <span>Sub-classification</span>
-        <select @bind="Filter.SubClass" @bind:after="ApplyFiltersAsync">
-            <option value="">All sub-classifications</option>
-            @foreach (var s in subClasses)
-            {
-                <option value="@s">@s</option>
-            }
-        </select>
-    </label>
-
-    <label class="field">
-        <span>Listed</span>
-        <select @bind="Filter.ListedDays" @bind:after="ApplyFiltersAsync">
-            <option value="0">Any time</option>
-            <option value="1">Last 24 hours</option>
-            <option value="3">Last 3 days</option>
-            <option value="7">Last 7 days</option>
-            <option value="14">Last 14 days</option>
-            <option value="30">Last 30 days</option>
-        </select>
-    </label>
-
-    @* Trade Me jobs have no applicant strength, so the filter is hidden on the Trade Me side. *@
-    @if (Filter.ApplicantApplies)
-    {
-        <label class="field">
-            <span>Applicant strength</span>
-            <select @bind="Filter.Applicant" @bind:after="ApplyFiltersAsync">
-                <option value="">Any</option>
-                <option value="strong">Strong applicant</option>
-                <option value="very">Very strong applicant</option>
-                <option value="both">Strong or very strong</option>
-            </select>
-        </label>
-    }
-
-    <button type="button" class="link-button" @onclick="ClearFiltersAsync" disabled="@(!HasFilters)">Clear filters</button>
-</section>
-
-<p class="result-count" aria-live="polite">
-    @if (loading)
-    {
-        <text>Loading jobs...</text>
-    }
-    else
-    {
-        <text>@total @(total == 1 ? "job" : "jobs")@(HasFilters ? " match your filters" : " saved")</text>
-    }
-</p>
-
-<section class="queue-bar" aria-label="Detail scrape queue">
-    <button type="button" class="primary" @onclick="QueueAsync" disabled="@(!CanQueue)">Queue details scrape</button>
-    <span class="queue-note">@QueueNote</span>
-    @if (queueCount > 0)
-    {
-        <button type="button" class="link-button" @onclick="ClearQueueAsync">Clear queue (@queueCount waiting)</button>
-    }
-</section>
-
-@if (queueMessage != "")
-{
-    <p class="queue-message" role="status">@queueMessage</p>
-}
-
-@if (!loading && total == 0)
-{
-    <div class="empty">
-        @if (HasFilters)
+        @* Trade Me only places a job in a large district, so it gets a District filter instead of Location. *@
+        @if (IsTradeMe)
         {
-            <p>No jobs match these filters. Try removing one or click Clear filters.</p>
+            <label class="field">
+                <span>District</span>
+                <select @bind="Filter.District" @bind:after="ApplyFiltersAsync">
+                    <option value="">All districts</option>
+                    @foreach (var d in districts)
+                    {
+                        <option value="@d">@d</option>
+                    }
+                </select>
+            </label>
         }
         else
         {
-            <p>No jobs yet. Scrape a SEEK or Trade Me page with the extension, then use Send to site (or turn on auto-send).</p>
+            <label class="field">
+                <span>Location</span>
+                <select @bind="Filter.Location" @bind:after="ApplyFiltersAsync">
+                    <option value="">All locations</option>
+                    @foreach (var l in locations)
+                    {
+                        <option value="@l">@l</option>
+                    }
+                </select>
+            </label>
+        }
+
+        <label class="field">
+            <span>Work type</span>
+            <select @bind="Filter.WorkType" @bind:after="ApplyFiltersAsync">
+                <option value="">All work types</option>
+                @foreach (var w in workTypes)
+                {
+                    <option value="@w">@w</option>
+                }
+            </select>
+        </label>
+
+        <label class="field">
+            <span>Classification</span>
+            <select @bind="Filter.Classification" @bind:after="OnClassificationChangedAsync">
+                <option value="">All classifications</option>
+                @foreach (var c in classifications)
+                {
+                    <option value="@c">@c</option>
+                }
+            </select>
+        </label>
+
+        <label class="field">
+            <span>Sub-classification</span>
+            <select @bind="Filter.SubClass" @bind:after="ApplyFiltersAsync">
+                <option value="">All sub-classifications</option>
+                @foreach (var s in subClasses)
+                {
+                    <option value="@s">@s</option>
+                }
+            </select>
+        </label>
+
+        <label class="field">
+            <span>Listed</span>
+            <select @bind="Filter.ListedDays" @bind:after="ApplyFiltersAsync">
+                <option value="0">Any time</option>
+                <option value="1">Last 24 hours</option>
+                <option value="3">Last 3 days</option>
+                <option value="7">Last 7 days</option>
+                <option value="14">Last 14 days</option>
+                <option value="30">Last 30 days</option>
+            </select>
+        </label>
+
+        @* Trade Me jobs have no applicant strength, so the filter is hidden on the Trade Me side. *@
+        @if (Filter.ApplicantApplies)
+        {
+            <label class="field">
+                <span>Applicant strength</span>
+                <select @bind="Filter.Applicant" @bind:after="ApplyFiltersAsync">
+                    <option value="">Any</option>
+                    <option value="strong">Strong applicant</option>
+                    <option value="very">Very strong applicant</option>
+                    <option value="both">Strong or very strong</option>
+                </select>
+            </label>
+        }
+
+        <label class="check">
+            <input type="checkbox" @bind="Filter.HideApplied" @bind:after="ApplyFiltersAsync" />
+            Hide jobs I've applied to
+        </label>
+
+        <button type="button" class="link-button" @onclick="ClearFiltersAsync" disabled="@(!HasFilters)">Clear filters</button>
+    </section>
+
+    <div class="page-main">
+        <div class="page-top">
+            <p class="result-count" aria-live="polite">
+                @if (loading)
+                {
+                    <text>Loading jobs...</text>
+                }
+                else
+                {
+                    <text>@total @(total == 1 ? "job" : "jobs")@(HasFilters ? " match your filters" : " saved")</text>
+                }
+            </p>
+
+            <div class="mode-toggle" role="group" aria-label="Which site's jobs to show">
+                <button type="button" class="@(IsTradeMe ? "" : "active")" aria-pressed="@(!IsTradeMe)" @onclick="() => SetSourceAsync(JobSources.Seek)">SEEK</button>
+                <button type="button" class="@(IsTradeMe ? "active" : "")" aria-pressed="@IsTradeMe" @onclick="() => SetSourceAsync(JobSources.TradeMe)">Trade Me</button>
+            </div>
+        </div>
+
+        <section class="queue-bar" aria-label="Detail scrape queue">
+            <button type="button" class="primary" @onclick="QueueAsync" disabled="@(!CanQueue)">Queue details scrape</button>
+            <span class="queue-note">@QueueNote</span>
+            @if (queueCount > 0)
+            {
+                <button type="button" class="link-button" @onclick="ClearQueueAsync">Clear queue (@queueCount waiting)</button>
+            }
+        </section>
+
+        @if (queueMessage != "")
+        {
+            <p class="queue-message" role="status">@queueMessage</p>
+        }
+
+        @if (!loading && total == 0)
+        {
+            <div class="empty">
+                @if (HasFilters)
+                {
+                    <p>No jobs match these filters. Try removing one or click Clear filters.</p>
+                }
+                else
+                {
+                    <p>No jobs yet. Scrape a SEEK or Trade Me page with the extension, then use Send to site (or turn on auto-send).</p>
+                }
+            </div>
+        }
+
+        <div class="cards">
+            @foreach (var job in jobs)
+            {
+                <JobCard @key="job.Id" Item="job" OnSelected="Select"
+                         Applied="applications.For(job.Id)" RepostOf="applications.RepostOf(job)" />
+            }
+        </div>
+
+        @if (TotalPages > 1)
+        {
+            <nav class="pager" aria-label="Pages">
+                <button type="button" @onclick="PrevPageAsync" disabled="@(pageNumber <= 1)">Previous</button>
+                <span>Page @pageNumber of @TotalPages</span>
+                <button type="button" @onclick="NextPageAsync" disabled="@(pageNumber >= TotalPages)">Next</button>
+            </nav>
         }
     </div>
-}
-
-<div class="cards">
-    @foreach (var job in jobs)
-    {
-        <JobCard @key="job.Id" Item="job" OnSelected="Select"
-                 Applied="applications.For(job.Id)" RepostOf="applications.RepostOf(job)"
-                 OnMarkSent="sentAt => MarkSentAsync(job, sentAt)" />
-    }
 </div>
-
-@if (TotalPages > 1)
-{
-    <nav class="pager" aria-label="Pages">
-        <button type="button" @onclick="PrevPageAsync" disabled="@(pageNumber <= 1)">Previous</button>
-        <span>Page @pageNumber of @TotalPages</span>
-        <button type="button" @onclick="NextPageAsync" disabled="@(pageNumber >= TotalPages)">Next</button>
-    </nav>
-}
 
 @if (selected is not null)
 {
@@ -258,7 +268,7 @@
 
     /// <summary>All jobs matching the current filters, ignoring paging.</summary>
     private IQueryable<Job> FilteredJobs(JobDbContext db) =>
-        JobQueries.Apply(db.Jobs.AsNoTracking(), Filter, favourites: false);
+        JobQueries.ExcludeApplied(JobQueries.Apply(db.Jobs.AsNoTracking(), Filter, favourites: false), Filter, applications.JobIds);
 
     private IOrderedQueryable<Job> InDisplayOrder(IQueryable<Job> q) =>
         q.OrderByDescending(j => j.ListedDate).ThenByDescending(j => j.ScrapedAt);
@@ -268,6 +278,8 @@
         loading = true;
         await using var db = await DbFactory.CreateDbContextAsync();
 
+        // The applied jobs are needed first, because the Hide applied filter leaves them out of the query.
+        applications = await Applications.IndexAsync();
         var q = FilteredJobs(db);
         total = await q.CountAsync();
         if (pageNumber > TotalPages) pageNumber = TotalPages;
@@ -277,23 +289,9 @@
             .Take(PageSize)
             .ToListAsync();
 
-        await LoadApplicationsAsync(db);
-        loading = false;
-    }
-
-    private async Task LoadApplicationsAsync(JobDbContext db)
-    {
-        applications = await Applications.IndexAsync();
         var appliedIds = applications.JobIds;
         appliedCount = await FilteredJobs(db).CountAsync(j => appliedIds.Contains(j.Id));
-    }
-
-    private async Task MarkSentAsync(Job job, DateTime sentAtUtc)
-    {
-        await Applications.MarkSentAsync(job.Id, sentAtUtc);
-        await using var db = await DbFactory.CreateDbContextAsync();
-        await LoadApplicationsAsync(db);
-        await LoadQueueCountAsync();   // marking takes the job off the queue
+        loading = false;
     }
 
     private async Task ApplyFiltersAsync()
@@ -350,7 +348,8 @@
     {
         await using var db = await DbFactory.CreateDbContextAsync();
 
-        var applied = (await Applications.IndexAsync()).JobIds.ToHashSet();
+        applications = await Applications.IndexAsync();
+        var applied = applications.JobIds.ToHashSet();
         var ids = (await InDisplayOrder(FilteredJobs(db)).Select(j => j.Id).ToListAsync())
             .Where(id => !applied.Contains(id))
             .ToList();

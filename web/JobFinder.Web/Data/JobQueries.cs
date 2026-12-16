@@ -83,6 +83,17 @@ public static class JobQueries
         return q;
     }
 
+    /// <summary>
+    /// Leaves out jobs that have been marked as sent, when the Hide applied filter is on. Applications are in a
+    /// different database from the jobs, so the applied job ids are passed in (see <see cref="ApplicationIndex.JobIds"/>).
+    /// </summary>
+    public static IQueryable<Job> ExcludeApplied(IQueryable<Job> q, JobFilter f, IEnumerable<string> appliedIds)
+    {
+        if (!f.HideApplied) return q;
+        var ids = appliedIds.ToArray();
+        return ids.Length == 0 ? q : q.Where(j => !ids.Contains(j.Id));
+    }
+
     /// <summary>True when the Work hours filter is on and so needs checking in memory after the query.</summary>
     public static bool HoursActive(JobFilter f, bool favourites) => favourites && f.Hours != "";
 

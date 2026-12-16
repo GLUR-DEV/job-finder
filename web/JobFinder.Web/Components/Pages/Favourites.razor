@@ -10,123 +10,188 @@
 
 <PageTitle>Favourites - Job Finder</PageTitle>
 
-<div class="mode-toggle" role="group" aria-label="Which site's favourites to show">
-    <button type="button" class="@(IsTradeMe ? "" : "active")" aria-pressed="@(!IsTradeMe)" @onclick="() => SetSourceAsync(JobSources.Seek)">SEEK</button>
-    <button type="button" class="@(IsTradeMe ? "active" : "")" aria-pressed="@IsTradeMe" @onclick="() => SetSourceAsync(JobSources.TradeMe)">Trade Me</button>
-</div>
-
-<div class="mode-toggle" role="group" aria-label="What clicking a job does">
-    <button type="button" class="@(coverMode ? "active" : "")" aria-pressed="@coverMode" @onclick="ToggleCoverMode">Generate Cover Letter</button>
-</div>
-
-@if (coverMode)
-{
-    <p class="queue-message" role="status">
-        Cover letter mode is on. Click a job to write its cover letter from your CV, or to open the one you already saved.
-        Your CV, API key and prompt are on the <a href="documents">Documents</a> page.
-    </p>
-}
-
-<section class="filters" aria-label="Search and filter favourites">
-    <label class="field field-wide">
-        <span>Keyword</span>
-        <input type="search" placeholder="Title, company, ad text, skills, email, phone or contact person"
-               @bind="Filter.Keyword" @bind:event="oninput" @bind:after="ApplyAsync" />
-    </label>
-
-    @* Trade Me only places a job in a large district, so it gets a District filter instead of Location. *@
-    @if (IsTradeMe)
-    {
-        <label class="field">
-            <span>District</span>
-            <select @bind="Filter.District" @bind:after="ApplyAsync">
-                <option value="">All districts</option>
-                @foreach (var d in districts)
-                {
-                    <option value="@d">@d</option>
-                }
-            </select>
+<div class="page-layout">
+    <section class="filters filters-side" aria-label="Search and filter favourites">
+        <label class="field field-wide">
+            <span>Keyword</span>
+            <input type="search" placeholder="Title, company, ad text, skills, email, phone or contact person"
+                   @bind="Filter.Keyword" @bind:event="oninput" @bind:after="ApplyAsync" />
         </label>
-    }
-    else
-    {
-        <label class="field">
-            <span>Location</span>
-            <select @bind="Filter.Location" @bind:after="ApplyAsync">
-                <option value="">All locations</option>
-                @foreach (var l in locations)
-                {
-                    <option value="@l">@l</option>
-                }
-            </select>
-        </label>
-    }
 
-    <label class="field">
-        <span>Contact details</span>
-        <select @bind="Filter.Contact" @bind:after="ApplyAsync">
-            <option value="">Any</option>
-            <option value="phone">Phone only</option>
-            <option value="email">Email only</option>
-            <option value="both">Phone &amp; email</option>
-            <option value="none">No contact details</option>
-        </select>
-    </label>
-
-    <label class="field">
-        <span>Work hours</span>
-        <select @bind="Filter.Hours" @bind:after="ApplyAsync">
-            <option value="">Any</option>
-            <option value="yes">Hours available</option>
-            <option value="no">No hours found</option>
-        </select>
-    </label>
-
-    <button type="button" class="link-button" @onclick="ClearAsync" disabled="@(!HasFilters)">Clear filters</button>
-</section>
-
-<p class="result-count" aria-live="polite">
-    @if (loading)
-    {
-        <text>Loading favourites...</text>
-    }
-    else
-    {
-        <text>@total @(total == 1 ? "job" : "jobs")@(HasFilters ? " match your filters" : " with full details")</text>
-    }
-</p>
-
-@if (!loading && total == 0)
-{
-    <div class="empty">
-        @if (HasFilters)
+        @* Trade Me only places a job in a large district, so it gets a District filter instead of Location. *@
+        @if (IsTradeMe)
         {
-            <p>No favourites match these filters. Try removing one or click Clear filters.</p>
+            <label class="field">
+                <span>District</span>
+                <select @bind="Filter.District" @bind:after="ApplyAsync">
+                    <option value="">All districts</option>
+                    @foreach (var d in districts)
+                    {
+                        <option value="@d">@d</option>
+                    }
+                </select>
+            </label>
         }
         else
         {
-            <p>No @(IsTradeMe ? "Trade Me " : "SEEK ")favourites yet. On the Jobs page, filter to 75 jobs or fewer and click Queue details scrape, then click Scrape queued details in the extension.</p>
+            <label class="field">
+                <span>Location</span>
+                <select @bind="Filter.Location" @bind:after="ApplyAsync">
+                    <option value="">All locations</option>
+                    @foreach (var l in locations)
+                    {
+                        <option value="@l">@l</option>
+                    }
+                </select>
+            </label>
+        }
+
+        <label class="field">
+            <span>Work type</span>
+            <select @bind="Filter.WorkType" @bind:after="ApplyAsync">
+                <option value="">All work types</option>
+                @foreach (var w in workTypes)
+                {
+                    <option value="@w">@w</option>
+                }
+            </select>
+        </label>
+
+        <label class="field">
+            <span>Classification</span>
+            <select @bind="Filter.Classification" @bind:after="OnClassificationChangedAsync">
+                <option value="">All classifications</option>
+                @foreach (var c in classifications)
+                {
+                    <option value="@c">@c</option>
+                }
+            </select>
+        </label>
+
+        <label class="field">
+            <span>Sub-classification</span>
+            <select @bind="Filter.SubClass" @bind:after="ApplyAsync">
+                <option value="">All sub-classifications</option>
+                @foreach (var sc in subClasses)
+                {
+                    <option value="@sc">@sc</option>
+                }
+            </select>
+        </label>
+
+        <label class="field">
+            <span>Listed</span>
+            <select @bind="Filter.ListedDays" @bind:after="ApplyAsync">
+                <option value="0">Any time</option>
+                <option value="1">Last 24 hours</option>
+                <option value="3">Last 3 days</option>
+                <option value="7">Last 7 days</option>
+                <option value="14">Last 14 days</option>
+                <option value="30">Last 30 days</option>
+            </select>
+        </label>
+
+        @* Trade Me jobs have no applicant strength, so the filter is hidden on the Trade Me side. *@
+        @if (Filter.ApplicantApplies)
+        {
+            <label class="field">
+                <span>Applicant strength</span>
+                <select @bind="Filter.Applicant" @bind:after="ApplyAsync">
+                    <option value="">Any</option>
+                    <option value="strong">Strong applicant</option>
+                    <option value="very">Very strong applicant</option>
+                    <option value="both">Strong or very strong</option>
+                </select>
+            </label>
+        }
+
+        @* Only on Favourites: these need the job's own page, which has been scraped for favourites. *@
+        <label class="field">
+            <span>Contact details</span>
+            <select @bind="Filter.Contact" @bind:after="ApplyAsync">
+                <option value="">Any</option>
+                <option value="phone">Phone only</option>
+                <option value="email">Email only</option>
+                <option value="both">Phone &amp; email</option>
+                <option value="none">No contact details</option>
+            </select>
+        </label>
+
+        <label class="field">
+            <span>Work hours</span>
+            <select @bind="Filter.Hours" @bind:after="ApplyAsync">
+                <option value="">Any</option>
+                <option value="yes">Hours available</option>
+                <option value="no">No hours found</option>
+            </select>
+        </label>
+
+        <label class="check">
+            <input type="checkbox" @bind="Filter.HideApplied" @bind:after="ApplyAsync" />
+            Hide jobs I've applied to
+        </label>
+
+        <button type="button" class="link-button" @onclick="ClearAsync" disabled="@(!HasFilters)">Clear filters</button>
+    </section>
+
+    <div class="page-main">
+        <div class="page-top">
+            <p class="result-count" aria-live="polite">
+                @if (loading)
+                {
+                    <text>Loading favourites...</text>
+                }
+                else
+                {
+                    <text>@total @(total == 1 ? "job" : "jobs")@(HasFilters ? " match your filters" : " with full details")</text>
+                }
+            </p>
+
+            <div class="mode-toggle" role="group" aria-label="Which site's favourites to show">
+                <button type="button" class="@(IsTradeMe ? "" : "active")" aria-pressed="@(!IsTradeMe)" @onclick="() => SetSourceAsync(JobSources.Seek)">SEEK</button>
+                <button type="button" class="@(IsTradeMe ? "active" : "")" aria-pressed="@IsTradeMe" @onclick="() => SetSourceAsync(JobSources.TradeMe)">Trade Me</button>
+            </div>
+        </div>
+
+        <p class="page-hint">
+            Click a job for its details. Right-click a job to write or open its cover letter from your CV.
+            Your CV, API key and prompt are on the <a href="documents">Documents</a> page.
+        </p>
+
+        @if (!loading && total == 0)
+        {
+            <div class="empty">
+                @if (HasFilters)
+                {
+                    <p>No favourites match these filters. Try removing one or click Clear filters.</p>
+                }
+                else
+                {
+                    <p>No @(IsTradeMe ? "Trade Me " : "SEEK ")favourites yet. On the Jobs page, filter to 75 jobs or fewer and click Queue details scrape, then click Scrape queued details in the extension.</p>
+                }
+            </div>
+        }
+
+        <div class="cards">
+            @foreach (var job in items)
+            {
+                <JobCard @key="job.Id" Item="job" ExtraTags="PillsFor(job)" Note="@($"Details scraped {JobDisplay.Utc(job.Detail!.ScrapedAt)}")" OnSelected="Select"
+                         OnContextMenu="OpenLetterAsync"
+                         Applied="applications.For(job.Id)" RepostOf="applications.RepostOf(job)"
+                         OnMarkSent="sentAt => MarkSentAsync(job, sentAt)" />
+            }
+        </div>
+
+        @if (TotalPages > 1)
+        {
+            <nav class="pager" aria-label="Pages">
+                <button type="button" @onclick="PrevPageAsync" disabled="@(pageNumber <= 1)">Previous</button>
+                <span>Page @pageNumber of @TotalPages</span>
+                <button type="button" @onclick="NextPageAsync" disabled="@(pageNumber >= TotalPages)">Next</button>
+            </nav>
         }
     </div>
-}
-
-<div class="cards">
-    @foreach (var job in items)
-    {
-        <JobCard @key="job.Id" Item="job" ExtraTags="PillsFor(job)" Note="@($"Details scraped {JobDisplay.Utc(job.Detail!.ScrapedAt)}")" OnSelected="Select"
-                 Applied="applications.For(job.Id)" RepostOf="applications.RepostOf(job)"
-                 OnMarkSent="sentAt => MarkSentAsync(job, sentAt)" />
-    }
 </div>
-
-@if (TotalPages > 1)
-{
-    <nav class="pager" aria-label="Pages">
-        <button type="button" @onclick="PrevPageAsync" disabled="@(pageNumber <= 1)">Previous</button>
-        <span>Page @pageNumber of @TotalPages</span>
-        <button type="button" @onclick="NextPageAsync" disabled="@(pageNumber >= TotalPages)">Next</button>
-    </nav>
-}
 
 @if (selected is { Detail: not null } sel)
 {
@@ -284,15 +349,12 @@
 
     private List<Job> items = new();
     private ApplicationIndex applications = ApplicationIndex.Empty;
-    private List<string> locations = new(), districts = new();
+    private List<string> locations = new(), districts = new(), workTypes = new(), classifications = new(), subClasses = new();
     private Job? selected;
 
     private int TotalPages => Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
 
-    /// <summary>
-    /// Anything set on the filter counts, including work type, classification, listed and applicant strength
-    /// when they arrive from the Map page. Those have no controls here and are applied silently.
-    /// </summary>
+    /// <summary>Anything set on the filter counts, including the favourites-only Contact and Work hours filters.</summary>
     private bool HasFilters => Filter.Has(includeFavourite: true);
 
     private bool IsTradeMe => Filter.Source == JobSources.TradeMe;
@@ -327,27 +389,38 @@
         return pills;
     }
 
-    /// <summary>The locations (SEEK) and districts (Trade Me) that this site's favourites have, for the filters.</summary>
+    private static Task<List<string>> DistinctAsync(IQueryable<string> values) =>
+        values.Where(v => v != "").Distinct().OrderBy(v => v).ToListAsync();
+
+    /// <summary>Keeps a value that came in through a link selectable, even if none of this site's favourites have it.</summary>
+    private static void Keep(List<string> list, string value)
+    {
+        if (value == "" || list.Contains(value)) return;
+        list.Add(value);
+        list.Sort(StringComparer.Ordinal);
+    }
+
+    /// <summary>The values that this site's favourites have, for the filter lists.</summary>
     private async Task LoadOptionsAsync()
     {
         await using var db = await DbFactory.CreateDbContextAsync();
         var src = Filter.Source;
         var scoped = db.Jobs.Where(j => j.Detail != null && j.Source == src);
 
-        locations = await scoped.Where(j => j.Location != "").Select(j => j.Location).Distinct().OrderBy(l => l).ToListAsync();
-        districts = await scoped.Where(j => j.District != "").Select(j => j.District).Distinct().OrderBy(d => d).ToListAsync();
+        locations = await DistinctAsync(scoped.Select(j => j.Location));
+        districts = await DistinctAsync(scoped.Select(j => j.District));
+        workTypes = await DistinctAsync(scoped.Select(j => j.WorkType));
+        classifications = await DistinctAsync(scoped.Select(j => j.Classification));
 
-        // Keep a value that came in through the link selectable even if it has no favourites.
-        if (Filter.Location != "" && !locations.Contains(Filter.Location))
-        {
-            locations.Add(Filter.Location);
-            locations.Sort(StringComparer.Ordinal);
-        }
-        if (Filter.District != "" && !districts.Contains(Filter.District))
-        {
-            districts.Add(Filter.District);
-            districts.Sort(StringComparer.Ordinal);
-        }
+        var cls = Filter.Classification;
+        subClasses = await DistinctAsync(
+            scoped.Where(j => cls == "" || j.Classification == cls).Select(j => j.SubClass));
+
+        Keep(locations, Filter.Location);
+        Keep(districts, Filter.District);
+        Keep(workTypes, Filter.WorkType);
+        Keep(classifications, Filter.Classification);
+        Keep(subClasses, Filter.SubClass);
     }
 
     /// <summary>Switches between the SEEK and Trade Me favourites. Each side has its own filters, so they start fresh.</summary>
@@ -365,7 +438,11 @@
         loading = true;
         await using var db = await DbFactory.CreateDbContextAsync();
 
-        var q = JobQueries.Apply(db.Jobs.AsNoTracking().Include(j => j.Detail), Filter, favourites: true);
+        // The applied jobs are needed first, because the Hide applied filter leaves them out of the query.
+        applications = await Applications.IndexAsync();
+        var q = JobQueries.ExcludeApplied(
+            JobQueries.Apply(db.Jobs.AsNoTracking().Include(j => j.Detail), Filter, favourites: true),
+            Filter, applications.JobIds);
         var ordered = q.OrderByDescending(j => j.Detail!.ScrapedAt);
 
         if (!JobQueries.HoursActive(Filter, favourites: true))
@@ -388,14 +465,21 @@
         }
 
         withLetters = await Letters.JobIdsWithLettersAsync(items.Select(j => j.Id));
-        applications = await Applications.IndexAsync();
         loading = false;
     }
 
+    /// <summary>Marks a favourite as sent. With Hide applied on, it then drops out of the list.</summary>
     private async Task MarkSentAsync(Job job, DateTime sentAtUtc)
     {
         await Applications.MarkSentAsync(job.Id, sentAtUtc);
-        applications = await Applications.IndexAsync();
+        await LoadAsync();
+    }
+
+    private async Task OnClassificationChangedAsync()
+    {
+        Filter.SubClass = "";
+        await LoadOptionsAsync();
+        await ApplyAsync();
     }
 
     private async Task ApplyAsync()
@@ -407,6 +491,7 @@
     private async Task ClearAsync()
     {
         Filter.Clear();
+        await LoadOptionsAsync();
         await ApplyAsync();
     }
 
@@ -420,16 +505,13 @@
         if (pageNumber < TotalPages) { pageNumber++; await LoadAsync(); }
     }
 
-    private async Task Select(Job job)
-    {
-        if (!coverMode) { selected = job; return; }
-        await OpenLetterAsync(job);
-    }
+    /// <summary>Left-click: the job's details. Right-click opens the cover letter (see <see cref="OpenLetterAsync"/>).</summary>
+    private void Select(Job job) => selected = job;
     private void Close() => selected = null;
 
     // ---- Cover letters ----
 
-    private bool coverMode, generating;
+    private bool generating;
     private Job? letterJob;
     private CoverLetter? letterSaved;
     private string letterText = "";
@@ -451,10 +533,8 @@
 
     private bool Dirty => letterText.Trim() != (letterSaved?.Text ?? "").Trim();
 
-    private void ToggleCoverMode() => coverMode = !coverMode;
-
     /// <summary>
-    /// Opens the saved letter for the job, or writes one if there isn't one yet. With a choice of CVs the letter waits
+    /// Runs on right-click. Opens the saved letter for the job, or writes one if there isn't one yet. With a choice of CVs the letter waits
     /// until one is picked and Generate is clicked. With one CV (or none, which explains itself) it is written straight away.
     /// </summary>
     private async Task OpenLetterAsync(Job job)
