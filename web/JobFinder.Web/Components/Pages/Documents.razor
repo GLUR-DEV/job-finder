@@ -2,6 +2,7 @@
 @inject IDbContextFactory<DocumentsDbContext> DocsFactory
 @inject CoverLetterService Letters
 @inject CvService Cvs
+@inject TemplateService Templates
 @inject IJSRuntime JS
 
 <PageTitle>Documents - Job Finder</PageTitle>
@@ -68,6 +69,67 @@ else
         @if (uploadMessage is not null)
         {
             <p class="@(uploadIsError ? "map-status map-status-error" : "queue-message")" role="status">@uploadMessage</p>
+        }
+    </section>
+
+    <section class="panel" aria-label="Cover letter templates">
+        <h2>Cover letter templates</h2>
+        <p class="queue-note">
+            Upload a Word (.docx) letter layout, such as one with your name and contact details at the top. When you download a
+            cover letter on the Favourites page you can pick a template, and the letter is put into it as a .docx or a PDF.
+            Type <code>@("{{body}}")</code> on a line of its own where the letter should go. The letter takes the font and
+            spacing of that line. Other placeholders, like <code>@("{{company}}")</code>, are filled in for the job.
+            PDFs are made with LibreOffice, so it needs to be installed.
+        </p>
+        <details>
+            <summary>Placeholders you can use in a template</summary>
+            <dl class="watch-status">
+                @foreach (var (name, meaning) in CoverLetterPrompt.TemplatePlaceholders)
+                {
+                    <dt><code>@("{{" + name + "}}")</code></dt>
+                    <dd>@meaning</dd>
+                }
+            </dl>
+        </details>
+
+        @if (templates.Count == 0)
+        {
+            <p class="muted">No templates yet. Cover letters download as a plain letter until you add one.</p>
+        }
+        else
+        {
+            <ul class="tpl-list">
+                @foreach (var t in templates)
+                {
+                    <li @key="t.Id">
+                        <span class="tpl-name">@t.Name</span>
+                        @if (t.IsDefault) { <span class="tag tag-letter">Default</span> }
+                        <span class="actions">
+                            <a href="@TemplateUrl(t)" download>Download</a>
+                            <button type="button" class="link-button" @onclick="() => SetDefaultTemplateAsync(t.Id)" disabled="@t.IsDefault">Make default</button>
+                            @if (confirmDeleteTemplate == t.Id)
+                            {
+                                <span class="confirm-text">Delete this template?</span>
+                                <button type="button" class="primary" @onclick="() => DeleteTemplateAsync(t.Id)">Delete</button>
+                                <button type="button" class="link-button" @onclick="() => confirmDeleteTemplate = null">Cancel</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="link-button" @onclick="() => confirmDeleteTemplate = t.Id">Delete</button>
+                            }
+                        </span>
+                    </li>
+                }
+            </ul>
+        }
+
+        <label class="field cv-upload">
+            <span>Upload template (.docx, up to 5 MB)</span>
+            <InputFile OnChange="UploadTemplatesAsync" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple disabled="@busy" />
+        </label>
+        @if (templateMessage is not null)
+        {
+            <p class="@(templateIsError ? "map-status map-status-error" : "queue-message")" role="status">@templateMessage</p>
         }
     </section>
 
@@ -201,6 +263,10 @@ else
     private string? viewMessage;
     private bool confirmDelete;
 
+    private List<TemplateInfo> templates = new();
+    private string? templateMessage, confirmDeleteTemplate;
+    private bool templateIsError;
+
     private const int MaxFilesAtOnce = 10;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -226,6 +292,7 @@ else
         model = settings.EffectiveModel;
         prompt = settings.EffectivePrompt;
         cvs = await Cvs.ListAsync();
+        templates = await Templates.ListAsync();
     }
 
     private async Task ScrollAsync(int direction) => await JS.InvokeVoidAsync("cvs.scroll", track, direction);
@@ -306,6 +373,98 @@ else
         uploadMessage = (head + string.Join(" ", notes)).Trim();
         uploadIsError = anyProblem;
         if (uploadMessage == "") uploadMessage = null;
+    }
+
+    private static string TemplateUrl(TemplateInfo t) => $"api/cover-letter-templates/{Uri.EscapeDataString(t.Id)}/docx";
+
+    private async Task UploadTemplatesAsync(InputFileChangeEventArgs e)
+    {
+        templateMessage = null;
+        busy = true;
+        busyText = "Reading templates...";
+        var notes = new List<string>();
+        var saved = 0;
+        var anyProblem = false;
+        try
+        {
+            foreach (var file in e.GetMultipleFiles(MaxFilesAtOnce))
+            {
+                if (!Path.GetExtension(file.Name).Equals(".docx", StringComparison.OrdinalIgnoreCase))
+                {
+                    notes.Add($"{file.Name}: only .docx files can be used as templates.");
+                    anyProblem = true;
+                    continue;
+                }
+                if (file.Size > TemplateService.MaxBytes)
+                {
+                    notes.Add($"{file.Name}: over 5 MB.");
+                    anyProblem = true;
+                    continue;
+                }
+
+                using var ms = new MemoryStream();
+                await using (var s = file.OpenReadStream(TemplateService.MaxBytes)) await s.CopyToAsync(ms);
+                var bytes = ms.ToArray();
+
+                HashSet<string> found;
+                try { found = DocxTemplate.FindPlaceholders(bytes); }
+                catch (InvalidDataException ex)
+                {
+                    notes.Add($"{file.Name}: {ex.Message}");
+                    anyProblem = true;
+                    continue;
+                }
+                catch (System.Xml.XmlException)
+                {
+                    notes.Add($"{file.Name}: that Word file couldn't be read.");
+                    anyProblem = true;
+                    continue;
+                }
+
+                if (!found.Contains(DocxTemplate.BodyName))
+                {
+                    notes.Add($"{file.Name}: not saved, because it has no " + "{{body}}" + ". Type it on a line of its own where the letter should go, then upload it again.");
+                    anyProblem = true;
+                    continue;
+                }
+
+                await Templates.AddAsync(file.Name, bytes);
+                saved++;
+
+                var unknown = found.Where(n => !CoverLetterPrompt.TemplateNames.Contains(n)).OrderBy(n => n).ToList();
+                if (unknown.Count > 0)
+                    notes.Add($"{file.Name}: " + string.Join(", ", unknown.Select(n => "{{" + n + "}}")) + " aren't placeholders Job Finder knows, so they will be left as typed.");
+            }
+
+            templates = await Templates.ListAsync();
+        }
+        catch (Exception ex)
+        {
+            notes.Add(ex.Message);
+            anyProblem = true;
+        }
+        finally
+        {
+            busy = false;
+        }
+
+        var head = saved switch { 0 => "", 1 => "Saved 1 template. ", _ => $"Saved {saved} templates. " };
+        templateMessage = (head + string.Join(" ", notes)).Trim();
+        templateIsError = anyProblem && saved == 0;
+        if (templateMessage == "") templateMessage = null;
+    }
+
+    private async Task SetDefaultTemplateAsync(string id)
+    {
+        await Templates.SetDefaultAsync(id);
+        templates = await Templates.ListAsync();
+    }
+
+    private async Task DeleteTemplateAsync(string id)
+    {
+        await Templates.DeleteAsync(id);
+        confirmDeleteTemplate = null;
+        templates = await Templates.ListAsync();
     }
 
     private async Task OpenCvAsync(CvInfo cv)

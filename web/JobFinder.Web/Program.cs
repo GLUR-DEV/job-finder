@@ -16,7 +16,7 @@ builder.Services.AddDbContextFactory<DistrictDbContext>(o =>
 builder.Services.AddHttpClient("nominatim", c =>
 {
     c.BaseAddress = new Uri("https://nominatim.openstreetmap.org/");
-    c.DefaultRequestHeaders.UserAgent.ParseAdd("JobFinder/1.8.1 (personal job search tool; https://github.com/GLUR-DEV/job-finder)");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("JobFinder/1.8.2 (personal job search tool; https://github.com/GLUR-DEV/job-finder)");
     c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
 });
 builder.Services.AddSingleton<SuburbBoundaries>();
@@ -45,6 +45,11 @@ builder.Services.AddHttpClient("gemini", c =>
 builder.Services.AddSingleton<GeminiClient>();
 builder.Services.AddSingleton<CoverLetterService>();
 builder.Services.AddSingleton<CvService>();
+
+// Cover letter templates (Word files with {{placeholders}}) and the PDF made from them by LibreOffice.
+builder.Services.AddSingleton<TemplateService>();
+builder.Services.AddSingleton<PdfConverter>();
+builder.Services.AddSingleton<CoverLetterExport>();
 
 // Sent applications, shown on the Progress page, live in their own database (applications.db).
 builder.Services.AddDbContextFactory<ApplicationsDbContext>(o =>
@@ -150,8 +155,8 @@ app.MapPost("/api/job-details", async (JobDetailDto dto, IDbContextFactory<JobDb
     return Results.Ok(new { id, saved = true });
 }).DisableAntiforgery();
 
-// Downloads a saved cover letter as a Word file.
-app.MapGet("/api/cover-letters/{jobId}/docx", async (string jobId, IDbContextFactory<DocumentsDbContext> docsFactory, IDbContextFactory<JobDbContext> jobsFactory) =>
+// Downloads a saved cover letter as a Word file. ?template=<id> puts it into one of the uploaded templates.
+app.MapGet("/api/cover-letters/{jobId}/docx", async (string jobId, string? template, IDbContextFactory<DocumentsDbContext> docsFactory, IDbContextFactory<JobDbContext> jobsFactory, CoverLetterExport export) =>
 {
     await using var docs = await docsFactory.CreateDbContextAsync();
     var letter = await docs.CoverLetters.AsNoTracking().FirstOrDefaultAsync(c => c.JobId == jobId);
@@ -160,10 +165,21 @@ app.MapGet("/api/cover-letters/{jobId}/docx", async (string jobId, IDbContextFac
     await using var jobs = await jobsFactory.CreateDbContextAsync();
     var job = await jobs.Jobs.AsNoTracking().Include(j => j.Detail).FirstOrDefaultAsync(j => j.Id == jobId);
 
-    return Results.File(WordDocs.Write(letter.Text),
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        CoverLetterService.FileName(job));
+    try
+    {
+        return Results.File(await export.DocxAsync(letter.Text, job, template), CoverLetterExport.DocxMime, CoverLetterService.FileName(job));
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
 });
+
+// Downloads an uploaded cover letter template as it was uploaded.
+app.MapGet("/api/cover-letter-templates/{id}/docx", async (string id, TemplateService templates) =>
+    await templates.DocxAsync(id) is { } docx
+        ? Results.File(docx, CoverLetterExport.DocxMime, await templates.NameAsync(id) ?? "Template.docx")
+        : Results.NotFound(new { error = "No such template." }));
 
 // Shows an uploaded CV in the PDF view on the Documents page.
 app.MapGet("/api/cvs/{id}/pdf", async (string id, CvService cvs) =>

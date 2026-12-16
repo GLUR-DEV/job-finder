@@ -80,6 +80,24 @@ public class CoverLetterService(IDbContextFactory<DocumentsDbContext> docsFactor
         return letter;
     }
 
+    /// <summary>
+    /// Rewrites a letter with Gemini so it reads less like AI wrote it (the Humanize button), then runs the deterministic
+    /// clean-up pass over the reply. The result is returned for the person to compare and choose. Nothing is saved here.
+    /// </summary>
+    public async Task<string> HumanizeAsync(string text, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            throw new InvalidOperationException("There's no letter to humanize yet.");
+
+        await using var db = await docsFactory.CreateDbContextAsync(ct);
+        var s = await db.GetSettingsAsync();
+        if (string.IsNullOrWhiteSpace(s.GeminiApiKey))
+            throw new InvalidOperationException("Add your Gemini API key on the Documents page first.");
+
+        var reply = await gemini.GenerateAsync(s.GeminiApiKey, s.EffectiveModel, Humanizer.BuildPrompt(text.Trim()), Humanizer.Temperature, ct);
+        return Humanizer.Pass(Clean(reply));
+    }
+
     public async Task<CoverLetter?> GetAsync(string jobId)
     {
         await using var db = await docsFactory.CreateDbContextAsync();
@@ -117,8 +135,8 @@ public class CoverLetterService(IDbContextFactory<DocumentsDbContext> docsFactor
         await db.SaveChangesAsync();
     }
 
-    /// <summary>A file name like "Cover letter - Motel Cleaner - Acme Ltd.docx", with characters Windows doesn't allow removed.</summary>
-    public static string FileName(Job? job)
+    /// <summary>A file name like "Cover letter - Motel Cleaner - Acme Ltd.docx" (or .pdf), with characters Windows doesn't allow removed.</summary>
+    public static string FileName(Job? job, string extension = ".docx")
     {
         var parts = new List<string> { "Cover letter" };
         if (job is not null)
@@ -132,7 +150,7 @@ public class CoverLetterService(IDbContextFactory<DocumentsDbContext> docsFactor
         var bad = Path.GetInvalidFileNameChars().Concat(new[] { '<', '>', ':', '"', '/', '\\', '|', '?', '*' }).ToHashSet();
         name = new string(name.Where(c => !bad.Contains(c) && !char.IsControl(c)).ToArray()).Trim();
         if (name.Length > 120) name = name[..120].Trim();
-        return name + ".docx";
+        return name + extension;
     }
 
     /// <summary>Removes markdown that sometimes slips in (bold markers, a "Subject:" line or code fences).</summary>

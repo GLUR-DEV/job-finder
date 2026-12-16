@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace JobFinder.Web.Data;
@@ -28,6 +29,18 @@ public static partial class CoverLetterPrompt
         ("application_details", "How to apply (Trade Me)"),
         ("cv", "Your CV text from this page"),
     };
+
+    /// <summary>
+    /// The placeholders a Word template can use (see <see cref="DocxTemplate"/>). These are the job details above except the
+    /// CV, plus the letter itself and today's date. Empty details are left blank in a template, not "(not provided)".
+    /// </summary>
+    public static readonly (string Name, string Meaning)[] TemplatePlaceholders =
+        new[] { ("body", "The cover letter text (on a line of its own)"), ("date", "Today's date, like 16 December 2026") }
+            .Concat(Placeholders.Where(p => p.Name != "cv"))
+            .ToArray();
+
+    public static readonly HashSet<string> TemplateNames =
+        new(TemplatePlaceholders.Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
 
     public const string Default = """
 You are helping a job seeker in New Zealand write a cover letter for one specific job.
@@ -104,6 +117,18 @@ THE APPLICANT'S CV
             ["application_details"] = d.ApplicationDetails,
             ["cv"] = cvText,
         };
+    }
+
+    /// <summary>The values for a Word template: the job's details, the letter as <c>body</c>, and today's date as <c>date</c>.</summary>
+    public static Dictionary<string, string> TemplateValues(Job? job, string body)
+    {
+        var values = job is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : ValuesFor(job, "");
+        values.Remove("cv");
+        values["body"] = body.Trim();
+        values["date"] = DateTime.Now.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
+        return values;
     }
 
     /// <summary>Fills every known {{placeholder}} in the template.</summary>

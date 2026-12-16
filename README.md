@@ -30,7 +30,7 @@ Everything runs locally on your own machine. The extension talks to the site at 
 
 ## Features
 
-### Chrome extension (Manifest V3, v1.8.1)
+### Chrome extension (Manifest V3, v1.8.2)
 - **Scrape this page**: reads every job card on the current SEEK or Trade Me search results page.
 - **Scrape all pages**: walks through up to **25 pages** of results in a background tab, with a 1-second pause between pages. It stops when it reaches the last page, sees repeated results, gets redirected, or has collected the total SEEK reports. Results are saved page by page, so closing the popup loses nothing.
 - **Send to site**: uploads saved jobs to the web app in batches of 200 (it updates jobs by id or adds new ones).
@@ -48,13 +48,13 @@ Everything runs locally on your own machine. The extension talks to the site at 
 | **Progress** | `/progress` | A Kanban board of applications you've marked as sent, in columns Application sent, Responded and Rejected. Drag cards between columns, open a job to see its kept cover letter and ad, and add notes. |
 | **Map** | `/map` | A Leaflet map showing how many matching jobs are in each suburb or district. Auckland suburbs use official boundary outlines (`auckland-suburbs.geojson`), and Trade Me districts use `trademe-districts.geojson`. Other places are looked up once on OpenStreetMap Nominatim and cached. Click an area to open the Jobs or Favourites page filtered to it. |
 | **Watch** | `/watch` | Set up the automatic rescans of a saved SEEK and/or Trade Me search. You choose how often they run, which new jobs should notify you, and the ntfy phone notification settings. |
-| **Documents** | `/documents` | Upload one or more PDF CVs (up to 10 MB each), view each one, set the default CV for cover letters, and edit the text that is sent to Gemini. Enter your Gemini API key and model, and edit the cover-letter prompt template. |
+| **Documents** | `/documents` | Upload one or more PDF CVs (up to 10 MB each), view each one, set the default CV for cover letters, and edit the text that is sent to Gemini. Enter your Gemini API key and model, and edit the cover-letter prompt template. Upload Word (.docx) cover letter templates and pick one when you download a letter. |
 
 Other features:
 - **Hours detection** (`HoursDetector`): regex rules that spot listed hours in ad text, such as `9am–5pm`, `8.30-5`, `27 hours per week`, `0.8 FTE`, `night shift` and `rostered`.
 - **Listed-date parsing** (`ListedParser`): turns text like "3d ago" into an approximate date.
 - **Trade Me taxonomy merging** (`TradeMeTaxonomy`): maps Trade Me categories onto SEEK's names, so a shared category has the same name on both sides.
-- **Word export**: download any saved cover letter as a `.docx` file.
+- **Word export**: download any saved cover letter as a `.docx` file, either as a plain letter or put into an uploaded Word template. PDFs can also be downloaded when LibreOffice is installed.
 
 ---
 
@@ -69,6 +69,7 @@ The **site owns all state and scheduling**. The extension only does the parts th
 - **.NET 10 SDK** (the project targets `net10.0`)
 - **Google Chrome** (or another Chromium browser that supports Manifest V3 extensions)
 - Optional: a **Google Gemini API key** for cover letters and reading PDF CVs (free tier key from <https://aistudio.google.com/apikey>)
+- Optional: **LibreOffice** for downloading cover letters as PDFs
 - Optional: the **ntfy** app on your phone (<https://ntfy.sh>) for watch notifications
 
 ---
@@ -183,9 +184,11 @@ The on/off switch, interval and topic are shared by both sites. The search URL a
 | `{{skills}}` | Skills the employer lists |
 | `{{cv}}` | Your CV text |
 
+You can also upload Word (.docx) cover letter templates on the Documents page. Type `{{body}}` on a line of its own where the letter should go; placeholders such as `{{company}}` and `{{date}}` are filled in for the job. The first template you upload becomes the default, and you can change the default or delete templates there. When you download a letter on Favourites you can pick a template, or download a plain letter. PDFs are made with LibreOffice, so they are only available if it is installed.
+
 The full list is shown on the Documents page. If you leave the prompt matching the default, it is stored empty, so future improvements to the default reach you automatically.
 
-4. On **Favourites**, generate a letter for a job (temperature 0.6, with automatic retries when Gemini is busy). It is saved against the job. Download it from `/api/cover-letters/{jobId}/docx`.
+4. On **Favourites**, generate a letter for a job (temperature 0.6, with automatic retries when Gemini is busy). It is saved against the job. Choose a template (or plain letter) and download it as `.docx` or `.pdf` from `/api/cover-letters/{jobId}/docx`. The **Humanize** button rewrites the letter with Gemini so it reads less like AI wrote it, showing the two side by side until you choose one.
 
 ---
 
@@ -201,7 +204,8 @@ All endpoints are served by `Program.cs` and used by the extension. They have no
 | `POST` | `/api/watch/url` | `{ url }` → saves the search to watch. `400` if it isn't a SEEK or Trade Me search link. |
 | `POST` | `/api/watch/claim` | → `{ run, runId, url, source }`. `run: false` when no scan is due. |
 | `POST` | `/api/watch/results` | `{ runId, jobs, pages, error }` → `200`, or `409` if that run is no longer current. |
-| `GET` | `/api/cover-letters/{jobId}/docx` | Downloads the saved cover letter as a Word document. |
+| `GET` | `/api/cover-letters/{jobId}/docx` | Downloads the saved cover letter as a Word document. Add `?template=<id>` to put it into an uploaded template. |
+| `GET` | `/api/cover-letter-templates/{id}/docx` | Downloads an uploaded template as it was uploaded. |
 | `GET` | `/api/cvs/{id}/pdf` | Downloads the PDF of an uploaded CV. |
 
 **Ids**: SEEK jobs use SEEK's job id (or the URL as a fallback). Trade Me ids are stored with a `tm-` prefix so they can never clash with a SEEK id.

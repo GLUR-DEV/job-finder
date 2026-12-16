@@ -4,6 +4,9 @@
 @inject CoverLetterService Letters
 @inject ApplicationService Applications
 @inject CvService Cvs
+@inject TemplateService Templates
+@inject CoverLetterExport Export
+@inject IJSRuntime JS
 
 <PageTitle>Favourites - Job Finder</PageTitle>
 
@@ -144,7 +147,7 @@
 @if (letterJob is not null)
 {
     <div class="overlay" @onclick="CloseLetter">
-        <div class="modal" role="dialog" aria-modal="true" aria-label="Cover letter for @letterJob.Title" @onclick:stopPropagation>
+        <div class="modal @(humanized is not null ? "modal-wide" : "")" role="dialog" aria-modal="true" aria-label="Cover letter for @letterJob.Title" @onclick:stopPropagation>
             <button type="button" class="close" @onclick="CloseLetter" aria-label="Close">Close</button>
             <h2>Cover letter</h2>
             <p class="muted">@(letterJob.Detail?.Title is { Length: > 0 } t ? t : letterJob.Title)@(Company(letterJob) != "" ? $" at {Company(letterJob)}" : "")</p>
@@ -193,16 +196,41 @@
                             <text> You have unsaved changes.</text>
                         }
                     </p>
+                    if (letterTemplates.Count > 0)
+                    {
+                        <label class="field">
+                            <span>Put the letter into this template when you download it</span>
+                            <select @bind="letterTemplateId">
+                                <option value="">Plain letter (no template)</option>
+                                @foreach (var tpl in letterTemplates)
+                                {
+                                    <option value="@tpl.Id">@tpl.Name@(tpl.IsDefault ? " (default)" : "")</option>
+                                }
+                            </select>
+                        </label>
+                    }
                 }
                 <div class="actions">
                     <button type="button" class="primary" @onclick="SaveLetterAsync" disabled="@(!Dirty || letterText.Trim() == "")">Save</button>
                     @if (letterSaved is not null && !Dirty)
                     {
-                        <a class="primary" href="@($"api/cover-letters/{Uri.EscapeDataString(letterJob.Id)}/docx")" download>Download .docx</a>
+                        <a class="primary" href="@DocxUrl(letterJob)" download>Download .docx</a>
+                        @if (Export.PdfAvailable)
+                        {
+                            <button type="button" class="primary" @onclick="DownloadPdfAsync" disabled="@pdfBusy">@(pdfBusy ? "Making PDF..." : "Download .pdf")</button>
+                        }
+                        else
+                        {
+                            <span class="muted">PDF needs LibreOffice, which wasn't found</span>
+                        }
                     }
                     else
                     {
-                        <span class="muted">Save to download as .docx</span>
+                        <span class="muted">Save to download as .docx or .pdf</span>
+                    }
+                    @if (letterText.Trim() != "")
+                    {
+                        <button type="button" class="secondary" @onclick="HumanizeAsync" disabled="@humanizing">@(humanizing ? "Humanizing..." : "Humanize")</button>
                     }
                     <button type="button" class="@(letterSaved is null && letterText == "" ? "primary" : "link-button")" @onclick="RegenerateAsync">@(letterSaved is null && letterText == "" ? "Generate" : "Regenerate")</button>
                     @if (letterSaved is not null)
@@ -210,6 +238,35 @@
                         <button type="button" class="link-button" @onclick="DeleteLetterAsync">Delete</button>
                     }
                 </div>
+                if (humanizing)
+                {
+                    <p class="map-status" role="status">Humanizing with Gemini. This usually takes 5 to 20 seconds...</p>
+                }
+                if (humanizeError is not null)
+                {
+                    <p class="map-status map-status-error" role="alert">@humanizeError</p>
+                }
+                if (humanized is not null)
+                {
+                    <p class="map-status" role="note">Compare the two, then choose. Check the humanized one for changed facts before you use it.</p>
+                    <div class="compare">
+                        <div>
+                            <h3>Current letter</h3>
+                            <textarea rows="18" readonly value="@humanizeSource"></textarea>
+                            <p class="muted">@WordCount(humanizeSource ?? "") words</p>
+                        </div>
+                        <div>
+                            <h3>Humanized</h3>
+                            <textarea rows="18" readonly value="@humanized"></textarea>
+                            <p class="muted">@WordCount(humanized) words</p>
+                        </div>
+                    </div>
+                    <div class="actions">
+                        <button type="button" class="primary" @onclick="UseHumanized">Use humanized</button>
+                        <button type="button" class="link-button" @onclick="KeepCurrent">Keep current</button>
+                    </div>
+                    <p class="muted">Using it puts it in the letter box. It is only saved when you click Save.</p>
+                }
                 if (letterSaved is not null)
                 {
                     <p class="muted">Regenerate replaces the saved letter, including your edits.</p>
@@ -383,6 +440,15 @@
     private List<CvInfo> letterCvs = new();
     private string? letterCvId;
 
+    /// <summary>The Word templates a download can use. An empty id means a plain letter.</summary>
+    private List<TemplateInfo> letterTemplates = new();
+    private string letterTemplateId = "";
+    private bool pdfBusy;
+
+    /// <summary>Humanize: the text that was sent, and Gemini's rewrite of it, shown side by side until one is chosen.</summary>
+    private bool humanizing;
+    private string? humanized, humanizeSource, humanizeError;
+
     private bool Dirty => letterText.Trim() != (letterSaved?.Text ?? "").Trim();
 
     private void ToggleCoverMode() => coverMode = !coverMode;
@@ -401,6 +467,10 @@
         letterCvs = (await Cvs.ListAsync()).Where(c => c.HasText).ToList();
         letterCvId = (letterCvs.FirstOrDefault(c => c.IsDefault) ?? letterCvs.FirstOrDefault())?.Id;
 
+        letterTemplates = await Templates.ListAsync();
+        letterTemplateId = letterTemplates.FirstOrDefault(t => t.IsDefault)?.Id ?? "";
+        ClearHumanize();
+
         if (letterSaved is null && letterCvs.Count <= 1) await GenerateAsync();
     }
 
@@ -412,6 +482,7 @@
         var job = letterJob;
         generating = true;
         letterError = null;
+        ClearHumanize();
         StateHasChanged();
         try
         {
@@ -429,6 +500,79 @@
         {
             generating = false;
         }
+    }
+
+    private string DocxUrl(Job job)
+    {
+        var url = $"api/cover-letters/{Uri.EscapeDataString(job.Id)}/docx";
+        return letterTemplateId == "" ? url : $"{url}?template={Uri.EscapeDataString(letterTemplateId)}";
+    }
+
+    /// <summary>Makes the PDF on the server (LibreOffice) and hands it to the browser, so an error can be shown here.</summary>
+    private async Task DownloadPdfAsync()
+    {
+        if (letterJob is null || letterSaved is null) return;
+        var job = letterJob;
+        pdfBusy = true;
+        letterError = null;
+        StateHasChanged();
+        try
+        {
+            var bytes = await Export.PdfAsync(letterSaved.Text, job, letterTemplateId == "" ? null : letterTemplateId);
+            using var ms = new MemoryStream(bytes);
+            using var stream = new DotNetStreamReference(ms);
+            await JS.InvokeVoidAsync("downloadFileFromStream", CoverLetterService.FileName(job, ".pdf"), stream, "application/pdf");
+        }
+        catch (Exception ex)
+        {
+            letterError = ex.Message;
+        }
+        finally
+        {
+            pdfBusy = false;
+        }
+    }
+
+    /// <summary>Asks Gemini to rewrite the letter in the box, then shows the rewrite next to it. Nothing changes until one is chosen.</summary>
+    private async Task HumanizeAsync()
+    {
+        if (letterJob is null || letterText.Trim() == "") return;
+        var job = letterJob;
+        var source = letterText;
+        humanizing = true;
+        humanizeError = null;
+        humanized = null;
+        StateHasChanged();
+        try
+        {
+            var result = await Letters.HumanizeAsync(source);
+            if (letterJob?.Id != job.Id) return;   // closed or switched while it was writing
+            humanizeSource = source;
+            humanized = result;
+        }
+        catch (Exception ex)
+        {
+            humanizeError = ex.Message;
+        }
+        finally
+        {
+            humanizing = false;
+        }
+    }
+
+    private void UseHumanized()
+    {
+        if (humanized is not null) letterText = humanized;
+        ClearHumanize();
+    }
+
+    private void KeepCurrent() => ClearHumanize();
+
+    private void ClearHumanize()
+    {
+        humanized = null;
+        humanizeSource = null;
+        humanizeError = null;
     }
 
     private async Task SaveLetterAsync()
@@ -465,6 +609,11 @@
         letterError = null;
         letterCvs = new();
         letterCvId = null;
+        letterTemplates = new();
+        letterTemplateId = "";
+        humanizing = false;
+        pdfBusy = false;
+        ClearHumanize();
     }
 
     private static string Company(Job j) => j.Detail?.Advertiser is { Length: > 0 } a ? a : j.Company;

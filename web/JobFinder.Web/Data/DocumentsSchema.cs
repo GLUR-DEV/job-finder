@@ -4,8 +4,9 @@ namespace JobFinder.Web.Data;
 
 /// <summary>
 /// Brings an older documents.db up to date. The database is created with <c>EnsureCreated</c>, which never adds tables to a
-/// database that already exists, so the CVs table that came in v1.8.1 is added here, and the single CV that older versions
-/// kept in the settings is moved into it. Nothing is deleted, so an existing CV, key and letters carry over as they were.
+/// database that already exists, so the CVs table that came in v1.8.1 and the cover letter templates table that came in v1.8.2
+/// are added here, and the single CV that older versions kept in the settings is moved into the CVs table. Nothing is deleted,
+/// so an existing CV, key and letters carry over as they were.
 /// </summary>
 public static class DocumentsSchema
 {
@@ -18,6 +19,17 @@ public static class DocumentsSchema
                 "Name" TEXT NOT NULL,
                 "Pdf" BLOB NOT NULL,
                 "Text" TEXT NOT NULL,
+                "IsDefault" INTEGER NOT NULL,
+                "UploadedAt" TEXT NOT NULL
+            )
+            """);
+
+        db.Database.ExecuteSqlRaw(
+            """
+            CREATE TABLE IF NOT EXISTS "CoverLetterTemplates" (
+                "Id" TEXT NOT NULL CONSTRAINT "PK_CoverLetterTemplates" PRIMARY KEY,
+                "Name" TEXT NOT NULL,
+                "Docx" BLOB NOT NULL,
                 "IsDefault" INTEGER NOT NULL,
                 "UploadedAt" TEXT NOT NULL
             )

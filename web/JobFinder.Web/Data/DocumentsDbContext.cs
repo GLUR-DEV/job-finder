@@ -12,6 +12,7 @@ public class DocumentsDbContext(DbContextOptions<DocumentsDbContext> options) : 
     public DbSet<DocumentSettings> Settings => Set<DocumentSettings>();
     public DbSet<CoverLetter> CoverLetters => Set<CoverLetter>();
     public DbSet<Cv> Cvs => Set<Cv>();
+    public DbSet<CoverLetterTemplate> CoverLetterTemplates => Set<CoverLetterTemplate>();
 
     /// <summary>The single settings row, created on first use.</summary>
     public async Task<DocumentSettings> GetSettingsAsync()
@@ -80,6 +81,26 @@ public class Cv
     public string Text { get; set; } = "";
 
     /// <summary>The CV cover letters use unless another is chosen. At most one CV has this set.</summary>
+    public bool IsDefault { get; set; }
+
+    public DateTime UploadedAt { get; set; }
+}
+
+/// <summary>
+/// A Word (.docx) layout that a cover letter can be put into. <c>{{body}}</c> in the file marks where the letter goes and
+/// other <c>{{placeholders}}</c> are filled in for the job (see <see cref="DocxTemplate"/>).
+/// </summary>
+public class CoverLetterTemplate
+{
+    [Key]
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+
+    /// <summary>The file name it was uploaded with.</summary>
+    public string Name { get; set; } = "";
+
+    public byte[] Docx { get; set; } = Array.Empty<byte>();
+
+    /// <summary>The template chosen first in the cover letter window. At most one template has this set.</summary>
     public bool IsDefault { get; set; }
 
     public DateTime UploadedAt { get; set; }
