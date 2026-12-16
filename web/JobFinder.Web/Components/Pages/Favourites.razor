@@ -3,6 +3,7 @@
 @inject IDbContextFactory<JobDbContext> DbFactory
 @inject CoverLetterService Letters
 @inject ApplicationService Applications
+@inject JobDeletionService Deleter
 @inject CvService Cvs
 @inject TemplateService Templates
 @inject CoverLetterExport Export
@@ -147,11 +148,37 @@
                 }
             </p>
 
-            <div class="mode-toggle" role="group" aria-label="Which site's favourites to show">
-                <button type="button" class="@(IsTradeMe ? "" : "active")" aria-pressed="@(!IsTradeMe)" @onclick="() => SetSourceAsync(JobSources.Seek)">SEEK</button>
-                <button type="button" class="@(IsTradeMe ? "active" : "")" aria-pressed="@IsTradeMe" @onclick="() => SetSourceAsync(JobSources.TradeMe)">Trade Me</button>
+            <div class="page-tools">
+                @if (!deleteMode)
+                {
+                    <button type="button" class="danger" @onclick="StartDelete">Delete</button>
+                }
+                else
+                {
+                    <button type="button" class="danger" @onclick="DeleteSelectedAsync" disabled="@(selectedIds.Count == 0 || deleting)">@(deleting ? "Deleting..." : $"Delete ({selectedIds.Count})")</button>
+                    <button type="button" class="secondary" @onclick="CancelDelete" disabled="@deleting">Cancel</button>
+                }
+
+                <div class="mode-toggle" role="group" aria-label="Which site's favourites to show">
+                    <button type="button" class="@(IsTradeMe ? "" : "active")" aria-pressed="@(!IsTradeMe)" @onclick="() => SetSourceAsync(JobSources.Seek)">SEEK</button>
+                    <button type="button" class="@(IsTradeMe ? "active" : "")" aria-pressed="@IsTradeMe" @onclick="() => SetSourceAsync(JobSources.TradeMe)">Trade Me</button>
+                </div>
             </div>
         </div>
+
+        @if (deleteMode)
+        {
+            <section class="delete-bar" aria-label="Delete jobs">
+                <span>Click jobs to select them, then click Delete (@selectedIds.Count) to remove them. This deletes the whole job and its saved cover letter. Jobs marked as sent can't be deleted.</span>
+                <button type="button" class="link-button" @onclick="SelectAllMatchingAsync" disabled="@(loading || total == 0)">Select all @total matching the filters</button>
+                <button type="button" class="link-button" @onclick="() => selectedIds.Clear()" disabled="@(selectedIds.Count == 0)">Clear selection</button>
+            </section>
+        }
+
+        @if (deleteMessage != "")
+        {
+            <p class="queue-message" role="status">@deleteMessage</p>
+        }
 
         <p class="page-hint">
             Click a job for its details. Right-click a job to write or open its cover letter from your CV.
@@ -178,7 +205,8 @@
                 <JobCard @key="job.Id" Item="job" ExtraTags="PillsFor(job)" Note="@($"Details scraped {JobDisplay.Utc(job.Detail!.ScrapedAt)}")" OnSelected="Select"
                          OnContextMenu="OpenLetterAsync"
                          Applied="applications.For(job.Id)" RepostOf="applications.RepostOf(job)"
-                         OnMarkSent="sentAt => MarkSentAsync(job, sentAt)" />
+                         OnMarkSent="sentAt => MarkSentAsync(job, sentAt)"
+                         SelectMode="deleteMode" Selected="selectedIds.Contains(job.Id)" Locked="applications.For(job.Id) is not null" />
             }
         </div>
 
@@ -347,6 +375,11 @@
     private int pageNumber = 1, total;
     private bool loading = true;
 
+    // The delete stage: clicking cards selects them, and the red Delete button (clicked again) deletes the selection.
+    private bool deleteMode, deleting;
+    private string deleteMessage = "";
+    private readonly HashSet<string> selectedIds = new();
+
     private List<Job> items = new();
     private ApplicationIndex applications = ApplicationIndex.Empty;
     private List<string> locations = new(), districts = new(), workTypes = new(), classifications = new(), subClasses = new();
@@ -368,6 +401,9 @@
         if (Filter.Source == "") Filter.Source = JobSources.Seek;
 
         pageNumber = 1;
+        deleteMessage = "";
+        deleteMode = false;
+        selectedIds.Clear();
         await LoadOptionsAsync();
         await LoadAsync();
     }
@@ -433,6 +469,12 @@
         await ApplyAsync();
     }
 
+    /// <summary>Every favourite matching the filters (the Work hours filter excepted, as it runs in memory), ignoring paging.</summary>
+    private IQueryable<Job> FilteredFavourites(JobDbContext db) =>
+        JobQueries.ExcludeApplied(
+            JobQueries.Apply(db.Jobs.AsNoTracking().Include(j => j.Detail), Filter, favourites: true),
+            Filter, applications.JobIds);
+
     private async Task LoadAsync()
     {
         loading = true;
@@ -440,9 +482,7 @@
 
         // The applied jobs are needed first, because the Hide applied filter leaves them out of the query.
         applications = await Applications.IndexAsync();
-        var q = JobQueries.ExcludeApplied(
-            JobQueries.Apply(db.Jobs.AsNoTracking().Include(j => j.Detail), Filter, favourites: true),
-            Filter, applications.JobIds);
+        var q = FilteredFavourites(db);
         var ordered = q.OrderByDescending(j => j.Detail!.ScrapedAt);
 
         if (!JobQueries.HoursActive(Filter, favourites: true))
@@ -485,6 +525,14 @@
     private async Task ApplyAsync()
     {
         pageNumber = 1;
+        deleteMessage = "";
+
+        // A selection is only meant for the jobs it was made on, so a change of filters or site starts it again.
+        if (selectedIds.Count > 0)
+        {
+            selectedIds.Clear();
+            deleteMessage = "The selection was cleared because the filters changed.";
+        }
         await LoadAsync();
     }
 
@@ -505,9 +553,93 @@
         if (pageNumber < TotalPages) { pageNumber++; await LoadAsync(); }
     }
 
-    /// <summary>Left-click: the job's details. Right-click opens the cover letter (see <see cref="OpenLetterAsync"/>).</summary>
-    private void Select(Job job) => selected = job;
+    /// <summary>
+    /// Left-click: the job's details. Right-click opens the cover letter (see <see cref="OpenLetterAsync"/>).
+    /// In the delete stage a left-click selects or unselects the job instead.
+    /// </summary>
+    private void Select(Job job)
+    {
+        if (!deleteMode) { selected = job; return; }
+
+        if (applications.For(job.Id) is not null)
+        {
+            deleteMessage = "Jobs marked as sent can't be deleted.";
+            return;
+        }
+        deleteMessage = "";
+        if (!selectedIds.Remove(job.Id)) selectedIds.Add(job.Id);
+    }
+
     private void Close() => selected = null;
+
+    // ---- Delete ----
+
+    private void StartDelete()
+    {
+        deleteMode = true;
+        deleteMessage = "";
+        selectedIds.Clear();
+    }
+
+    private void CancelDelete()
+    {
+        deleteMode = false;
+        selectedIds.Clear();
+    }
+
+    /// <summary>Selects every favourite matching the filters on all pages, except those marked as sent.</summary>
+    private async Task SelectAllMatchingAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var q = FilteredFavourites(db);
+
+        List<string> ids;
+        if (!JobQueries.HoursActive(Filter, favourites: true))
+        {
+            ids = await q.Select(j => j.Id).ToListAsync();
+        }
+        else
+        {
+            // Same as the list: hours are found by reading the ad text, which the database can't do.
+            ids = (await q.ToListAsync())
+                .Where(j => JobQueries.HoursMatch(j.Detail!.Description, Filter))
+                .Select(j => j.Id)
+                .ToList();
+        }
+
+        var applied = applications.JobIds.ToHashSet();
+        selectedIds.UnionWith(ids.Where(id => !applied.Contains(id)));
+        var left = ids.Count(applied.Contains);
+        deleteMessage = left > 0
+            ? $"Selected {selectedIds.Count} {(selectedIds.Count == 1 ? "job" : "jobs")}. {left} marked as sent {(left == 1 ? "was" : "were")} left out."
+            : "";
+    }
+
+    /// <summary>The second click on the red button: deletes everything selected.</summary>
+    private async Task DeleteSelectedAsync()
+    {
+        if (selectedIds.Count == 0 || deleting) return;
+        deleting = true;
+        try
+        {
+            var result = await Deleter.DeleteAsync(selectedIds.ToList());
+            deleteMessage = $"Deleted {result.Deleted} {(result.Deleted == 1 ? "job" : "jobs")}." +
+                (result.SkippedApplied > 0 ? $" {result.SkippedApplied} marked as sent {(result.SkippedApplied == 1 ? "was" : "were")} kept." : "");
+            deleteMode = false;
+            selectedIds.Clear();
+
+            await LoadOptionsAsync();
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            deleteMessage = $"Couldn't delete: {ex.Message}";
+        }
+        finally
+        {
+            deleting = false;
+        }
+    }
 
     // ---- Cover letters ----
 
@@ -539,6 +671,7 @@
     /// </summary>
     private async Task OpenLetterAsync(Job job)
     {
+        if (deleteMode) return;   // in the delete stage clicks only select cards
         letterJob = job;
         letterError = null;
         letterSaved = await Letters.GetAsync(job.Id);

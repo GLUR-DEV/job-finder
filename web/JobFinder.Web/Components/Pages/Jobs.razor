@@ -2,6 +2,7 @@
 @inherits FilteredPageBase
 @inject IDbContextFactory<JobDbContext> DbFactory
 @inject ApplicationService Applications
+@inject JobDeletionService Deleter
 
 <PageTitle>Job Finder</PageTitle>
 
@@ -121,11 +122,37 @@
                 }
             </p>
 
-            <div class="mode-toggle" role="group" aria-label="Which site's jobs to show">
-                <button type="button" class="@(IsTradeMe ? "" : "active")" aria-pressed="@(!IsTradeMe)" @onclick="() => SetSourceAsync(JobSources.Seek)">SEEK</button>
-                <button type="button" class="@(IsTradeMe ? "active" : "")" aria-pressed="@IsTradeMe" @onclick="() => SetSourceAsync(JobSources.TradeMe)">Trade Me</button>
+            <div class="page-tools">
+                @if (!deleteMode)
+                {
+                    <button type="button" class="danger" @onclick="StartDelete">Delete</button>
+                }
+                else
+                {
+                    <button type="button" class="danger" @onclick="DeleteSelectedAsync" disabled="@(selectedIds.Count == 0 || deleting)">@(deleting ? "Deleting..." : $"Delete ({selectedIds.Count})")</button>
+                    <button type="button" class="secondary" @onclick="CancelDelete" disabled="@deleting">Cancel</button>
+                }
+
+                <div class="mode-toggle" role="group" aria-label="Which site's jobs to show">
+                    <button type="button" class="@(IsTradeMe ? "" : "active")" aria-pressed="@(!IsTradeMe)" @onclick="() => SetSourceAsync(JobSources.Seek)">SEEK</button>
+                    <button type="button" class="@(IsTradeMe ? "active" : "")" aria-pressed="@IsTradeMe" @onclick="() => SetSourceAsync(JobSources.TradeMe)">Trade Me</button>
+                </div>
             </div>
         </div>
+
+        @if (deleteMode)
+        {
+            <section class="delete-bar" aria-label="Delete jobs">
+                <span>Click jobs to select them, then click Delete (@selectedIds.Count) to remove them. Jobs marked as sent can't be deleted.</span>
+                <button type="button" class="link-button" @onclick="SelectAllMatchingAsync" disabled="@(loading || total == 0)">Select all @total matching the filters</button>
+                <button type="button" class="link-button" @onclick="() => selectedIds.Clear()" disabled="@(selectedIds.Count == 0)">Clear selection</button>
+            </section>
+        }
+
+        @if (deleteMessage != "")
+        {
+            <p class="queue-message" role="status">@deleteMessage</p>
+        }
 
         <section class="queue-bar" aria-label="Detail scrape queue">
             <button type="button" class="primary" @onclick="QueueAsync" disabled="@(!CanQueue)">Queue details scrape</button>
@@ -159,7 +186,8 @@
             @foreach (var job in jobs)
             {
                 <JobCard @key="job.Id" Item="job" OnSelected="Select"
-                         Applied="applications.For(job.Id)" RepostOf="applications.RepostOf(job)" />
+                         Applied="applications.For(job.Id)" RepostOf="applications.RepostOf(job)"
+                         SelectMode="deleteMode" Selected="selectedIds.Contains(job.Id)" Locked="applications.For(job.Id) is not null" />
             }
         </div>
 
@@ -194,7 +222,11 @@
     private int pageNumber = 1, total, queueCount, appliedCount;
     private ApplicationIndex applications = ApplicationIndex.Empty;
     private bool loading = true;
-    private string queueMessage = "";
+    private string queueMessage = "", deleteMessage = "";
+
+    // The delete stage: clicking cards selects them, and the red Delete button (clicked again) deletes the selection.
+    private bool deleteMode, deleting;
+    private readonly HashSet<string> selectedIds = new();
 
     private List<Job> jobs = new();
     private List<string> locations = new(), districts = new(), workTypes = new(), classifications = new(), subClasses = new();
@@ -231,6 +263,9 @@
 
         pageNumber = 1;
         queueMessage = "";
+        deleteMessage = "";
+        deleteMode = false;
+        selectedIds.Clear();
         await LoadOptionsAsync();
         await LoadJobsAsync();
     }
@@ -298,6 +333,14 @@
     {
         pageNumber = 1;
         queueMessage = "";
+        deleteMessage = "";
+
+        // A selection is only meant for the jobs it was made on, so a change of filters or site starts it again.
+        if (selectedIds.Count > 0)
+        {
+            selectedIds.Clear();
+            deleteMessage = "The selection was cleared because the filters changed.";
+        }
         await LoadJobsAsync();
     }
 
@@ -391,6 +434,75 @@
         if (pageNumber < TotalPages) { pageNumber++; await LoadJobsAsync(); }
     }
 
-    private void Select(Job job) => selected = job;
+    /// <summary>Opens the job's details. In the delete stage it selects or unselects the job instead.</summary>
+    private void Select(Job job)
+    {
+        if (!deleteMode) { selected = job; return; }
+
+        if (applications.For(job.Id) is not null)
+        {
+            deleteMessage = "Jobs marked as sent can't be deleted.";
+            return;
+        }
+        deleteMessage = "";
+        if (!selectedIds.Remove(job.Id)) selectedIds.Add(job.Id);
+    }
+
     private void Close() => selected = null;
+
+    // ---- Delete ----
+
+    private void StartDelete()
+    {
+        deleteMode = true;
+        deleteMessage = "";
+        selectedIds.Clear();
+    }
+
+    private void CancelDelete()
+    {
+        deleteMode = false;
+        selectedIds.Clear();
+    }
+
+    /// <summary>Selects every job matching the filters on all pages, except those marked as sent.</summary>
+    private async Task SelectAllMatchingAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var applied = applications.JobIds.ToHashSet();
+        var ids = await FilteredJobs(db).Select(j => j.Id).ToListAsync();
+
+        selectedIds.UnionWith(ids.Where(id => !applied.Contains(id)));
+        var left = ids.Count(applied.Contains);
+        deleteMessage = left > 0
+            ? $"Selected {selectedIds.Count} {(selectedIds.Count == 1 ? "job" : "jobs")}. {left} marked as sent {(left == 1 ? "was" : "were")} left out."
+            : "";
+    }
+
+    /// <summary>The second click on the red button: deletes everything selected.</summary>
+    private async Task DeleteSelectedAsync()
+    {
+        if (selectedIds.Count == 0 || deleting) return;
+        deleting = true;
+        try
+        {
+            var result = await Deleter.DeleteAsync(selectedIds.ToList());
+            deleteMessage = $"Deleted {result.Deleted} {(result.Deleted == 1 ? "job" : "jobs")}." +
+                (result.SkippedApplied > 0 ? $" {result.SkippedApplied} marked as sent {(result.SkippedApplied == 1 ? "was" : "were")} kept." : "");
+            deleteMode = false;
+            selectedIds.Clear();
+
+            await LoadQueueCountAsync();   // deleted jobs leave the queue too
+            await LoadOptionsAsync();
+            await LoadJobsAsync();
+        }
+        catch (Exception ex)
+        {
+            deleteMessage = $"Couldn't delete: {ex.Message}";
+        }
+        finally
+        {
+            deleting = false;
+        }
+    }
 }

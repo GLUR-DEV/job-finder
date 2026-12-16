@@ -1,0 +1,93 @@
+@page "/data-settings"
+@inject DataWipeService Wipe
+
+<PageTitle>Data settings - Job Finder</PageTitle>
+
+<p class="queue-note">
+    Wipe the data in each database, one table at a time. A wipe can't be undone, and the Chrome extension's own saved jobs are not touched.
+    Wiping a table asks you to confirm first.
+</p>
+
+@if (message != "")
+{
+    <p class="queue-message" role="status">@message</p>
+}
+
+@if (counts is null)
+{
+    <p class="result-count">Loading...</p>
+}
+else
+{
+    @foreach (var (database, blurb) in DataWipeService.Databases)
+    {
+        <section class="panel" aria-label="@database">
+            <h2>@database</h2>
+            <p class="muted">@blurb</p>
+
+            <ul class="tpl-list">
+                @foreach (var item in DataWipeService.Items.Where(i => i.Database == database))
+                {
+                    var target = item.Target;
+                    var count = counts.GetValueOrDefault(target);
+                    <li>
+                        <div class="wipe-text">
+                            <span class="tpl-name">@item.Title</span>
+                            <span class="muted">(@count @(count == 1 ? "row" : "rows"))</span>
+                            <p class="muted">@item.Description</p>
+                        </div>
+
+                        <div class="actions">
+                            @if (confirming == target)
+                            {
+                                <span class="confirm-text">Are you sure? This can't be undone.</span>
+                                <button type="button" class="danger small" @onclick="() => WipeAsync(item)" disabled="@busy">@(busy ? "Wiping..." : "Yes, wipe it")</button>
+                                <button type="button" class="link-button" @onclick="() => confirming = null" disabled="@busy">Cancel</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="danger small" @onclick="() => confirming = target" disabled="@(count == 0 || busy)">Wipe</button>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}
+
+@code {
+    private Dictionary<WipeTarget, int>? counts;
+    private WipeTarget? confirming;
+    private bool busy;
+    private string message = "";
+
+    protected override async Task OnInitializedAsync() => await LoadCountsAsync();
+
+    private async Task LoadCountsAsync()
+    {
+        var result = new Dictionary<WipeTarget, int>();
+        foreach (var item in DataWipeService.Items) result[item.Target] = await Wipe.CountAsync(item.Target);
+        counts = result;
+    }
+
+    private async Task WipeAsync(WipeItem item)
+    {
+        busy = true;
+        try
+        {
+            var n = await Wipe.WipeAsync(item.Target);
+            message = $"Wiped {item.Title} in {item.Database}: {n} {(n == 1 ? "row" : "rows")} deleted.";
+        }
+        catch (Exception ex)
+        {
+            message = $"Couldn't wipe {item.Title}: {ex.Message}";
+        }
+        finally
+        {
+            busy = false;
+            confirming = null;
+        }
+        await LoadCountsAsync();
+    }
+}

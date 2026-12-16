@@ -1,5 +1,9 @@
-<article class="@CardClass" role="button" tabindex="0" @onclick="() => OnSelected.InvokeAsync(Item)" @onkeydown="OnKey"
+<article class="@CardClass" role="button" tabindex="0" aria-pressed="@(SelectMode && !Locked ? (Selected ? "true" : "false") : null)" @onclick="() => OnSelected.InvokeAsync(Item)" @onkeydown="OnKey"
          @oncontextmenu="() => OnContextMenu.InvokeAsync(Item)" @oncontextmenu:preventDefault="OnContextMenu.HasDelegate">
+    @if (SelectMode && !Locked)
+    {
+        <span class="card-check @(Selected ? "on" : "")" aria-hidden="true">@(Selected ? "✓" : "")</span>
+    }
     <h2>@Item.Title</h2>
     @if (Item.Company != "") { <p class="company">@Item.Company</p> }
     @if (Item.Location != "") { <p class="location">@Item.Location</p> }
@@ -49,7 +53,8 @@
     @if (Item.BulletPoints != "") { <p class="summary">@Item.BulletPoints</p> }
     @if (Item.Listed != "") { <p class="listed">@Item.Listed</p> }
     @if (Note is not null) { <p class="note-line">@Note</p> }
-    @if (Applied is null && OnMarkSent.HasDelegate)
+    @if (SelectMode && Locked) { <p class="note-line">Marked as sent, so it can't be deleted.</p> }
+    @if (Applied is null && OnMarkSent.HasDelegate && !SelectMode)
     {
         <MarkSent OnConfirm="OnMarkSent" />
     }
@@ -79,10 +84,20 @@
     /// <summary>Called when the card's Mark as sent step is confirmed, with the time sent (UTC).</summary>
     [Parameter] public EventCallback<DateTime> OnMarkSent { get; set; }
 
+    /// <summary>The page is in its delete stage: clicking a card selects it, and Mark as sent is hidden.</summary>
+    [Parameter] public bool SelectMode { get; set; }
+
+    /// <summary>In the delete stage: this card is selected for deletion.</summary>
+    [Parameter] public bool Selected { get; set; }
+
+    /// <summary>In the delete stage: this card can't be selected (the job has been marked as sent).</summary>
+    [Parameter] public bool Locked { get; set; }
+
     private bool IsTradeMe => Item.Source == JobSources.TradeMe;
 
     private string CardClass =>
-        "card" + (IsTradeMe ? " card-trademe" : "") + (Applied is not null ? " card-applied" : "");
+        "card" + (IsTradeMe ? " card-trademe" : "") + (Applied is not null ? " card-applied" : "") +
+        (SelectMode ? " card-selectable" : "") + (SelectMode && Selected ? " card-selected" : "") + (SelectMode && Locked ? " card-locked" : "");
 
     private static string AppliedText(ApplicationMark a) => a.Status switch
     {

@@ -56,6 +56,10 @@ builder.Services.AddDbContextFactory<ApplicationsDbContext>(o =>
     o.UseSqlite(builder.Configuration.GetConnectionString("Applications") ?? "Data Source=applications.db"));
 builder.Services.AddSingleton<ApplicationService>();
 
+// Deleting picked jobs from the Jobs and Favourites pages, and wiping tables on the Data settings page.
+builder.Services.AddSingleton<JobDeletionService>();
+builder.Services.AddSingleton<DataWipeService>();
+
 var app = builder.Build();
 
 // Create the SQLite file and tables on first run.
